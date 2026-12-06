@@ -17,7 +17,7 @@ export interface LegSpec {
 export interface StaySpec {
   id: string;
   label: string;
-  /** What to search Google Hotels for, e.g. "Cozumel". */
+  /** What to search Google Hotels for, e.g. "Lisbon". */
   query: string;
   /** The stay runs from this leg's arrival to the next leg's departure. */
   after_leg: string;

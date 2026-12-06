@@ -303,7 +303,7 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", description: 'A place or hotel name, e.g. "Cozumel" or "hotels near Chankanaab"' },
+        query: { type: "string", description: 'A place or hotel name, e.g. "Lisbon" or "hotels near Belém Tower"' },
         check_in: { type: "string" },
         check_out: { type: "string" },
         adults: { type: "integer", description: "Default 2" },
