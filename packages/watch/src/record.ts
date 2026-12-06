@@ -1,5 +1,5 @@
-import { first, type SqlDriver } from "./driver.ts";
 import { addAlert } from "./alerts.ts";
+import { first, type SqlDriver } from "./driver.ts";
 import { evaluateSeries, formatMoney, type SeriesBefore } from "./rules.ts";
 import { type Alert, DEFAULT_DROP, type DropRule, type Quote, type Watch } from "./types.ts";
 

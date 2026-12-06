@@ -14,7 +14,7 @@ import { isDate, shortDate } from "../dates.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
 import { tripOverview } from "../overview.ts";
 import { type FlightOption, flightDates, type MaxStops, searchFlights } from "../providers/flights.ts";
-import { searchStays, stayDetails, type StayOption } from "../providers/stays.ts";
+import { type StayOption, searchStays, stayDetails } from "../providers/stays.ts";
 import type { RankedTrip, RankOptions } from "../ranking.ts";
 import { getTrip, listTrips, saveTrip, type TripStatus, tripOwner } from "../trips.ts";
 

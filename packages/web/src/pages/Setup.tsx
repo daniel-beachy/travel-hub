@@ -1,0 +1,106 @@
+import { useState } from "react";
+import { api } from "../api.ts";
+import { Card, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
+import { ago, moment } from "../lib/format.ts";
+import { useStatus } from "../lib/hooks.ts";
+
+function Row({ label, ok, children }: { label: string; ok: boolean | null; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-3 border-t border-line-soft px-4 py-3 first:border-t-0 max-sm:grid-cols-1 max-sm:gap-1">
+      <div className="flex items-center gap-2 text-[13px] font-medium">
+        <span className={`h-2 w-2 shrink-0 rounded-full ${ok === null ? "bg-faint" : ok ? "bg-good" : "bg-alert"}`} aria-hidden="true" />
+        {label}
+      </div>
+      <div className="min-w-0 text-[13px] text-muted">{children}</div>
+    </div>
+  );
+}
+
+const Cmd = ({ children }: { children: string }) => <code className="rounded bg-raised px-1.5 py-0.5 text-[12px] break-all text-ink">{children}</code>;
+
+export function Setup() {
+  const { data, error } = useStatus();
+  const [test, setTest] = useState<string | null>(null);
+  if (error) return <ErrorNote error={error} />;
+  if (!data) return <Loading />;
+  const n = data.notifications;
+  const tools = Object.entries(data.price_tools);
+  return (
+    <>
+      <PageHeader title="Setup" sub="What runs on its own, and whether it's working." />
+      <Card>
+        <Row label="Schedule" ok={data.schedule.installed}>
+          {data.schedule.installed ? (
+            <>
+              Checks run every {data.schedule.every_minutes} minutes while the Mac is awake and catch up after sleep. Last check {ago(data.last_check_at)}
+              {data.next_check_at ? `, next due ${ago(data.next_check_at)}` : ""}.
+            </>
+          ) : (
+            <>
+              Not installed. Run <Cmd>npm run th -- schedule install</Cmd>
+            </>
+          )}
+        </Row>
+        <Row label="Phone alerts" ok={n.configured}>
+          {n.configured ? (
+            <div className="grid gap-2">
+              <div>
+                Pushes go through ntfy to the topic <Cmd>{n.topic ?? ""}</Cmd>. In the ntfy app, subscribe to that topic (or open{" "}
+                <a className="text-accent hover:underline" href={n.subscribe_url} target="_blank" rel="noreferrer">
+                  its page
+                </a>{" "}
+                on your phone). Keep the topic private.
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={async () => {
+                    setTest(null);
+                    try {
+                      await api("/api/notify/test", {});
+                      setTest("Sent. Check your phone.");
+                    } catch (err) {
+                      setTest(err instanceof Error ? err.message : String(err));
+                    }
+                  }}
+                >
+                  Send a test push
+                </button>
+                {test && <span className="text-[12px]">{test}</span>}
+              </div>
+            </div>
+          ) : (
+            <>
+              Not set up. Run <Cmd>npm run th -- notify setup</Cmd>, then subscribe in the ntfy app.
+            </>
+          )}
+        </Row>
+        <Row label="Price tools" ok={tools.every(([, v]) => v)}>
+          {tools.map(([k, v]) => `${k === "flights" ? "fli (Google Flights)" : "stays (Google Hotels)"} ${v ?? "missing"}`).join(" · ")}. Free and unofficial: if Google changes something they can break; a failing watch alerts after three tries.
+          {!tools.every(([, v]) => v) && (
+            <>
+              {" "}
+              Run <Cmd>npm run th -- setup</Cmd>
+            </>
+          )}
+        </Row>
+        <Row label="Watches" ok={data.watches.failing.length === 0}>
+          {data.watches.active} active of {data.watches.total}.
+          {data.watches.failing.map((f) => (
+            <div key={f.id} className="text-alert">
+              {f.label}: {f.error}
+            </div>
+          ))}
+        </Row>
+        <Row label="Claude" ok={null}>
+          Planning sessions use the travel-hub MCP tools (live searches, date grids, saved trips). Registered with <Cmd>npm run th -- mcp-register</Cmd>.
+        </Row>
+        <Row label="Data" ok={null}>
+          <span className="break-all">{data.data_dir}</span>
+          {data.last_check_at && <div className="text-faint">Last price saved {moment(data.last_check_at)}</div>}
+        </Row>
+      </Card>
+    </>
+  );
+}

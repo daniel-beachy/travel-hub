@@ -4,7 +4,7 @@ import { createKeychainStore } from "./keychain.ts";
 import { acquireCheckLock } from "./lock.ts";
 import { openNodeDatabase } from "./nodeDriver.ts";
 import { loadNotifier, ntfyServer } from "./ntfy.ts";
-import { dataPaths, type DataPaths, ensureDataDirs } from "./paths.ts";
+import { type DataPaths, dataPaths, ensureDataDirs } from "./paths.ts";
 import { createPyTools } from "./pyTools.ts";
 import type { SecretStore } from "./secrets.ts";
 

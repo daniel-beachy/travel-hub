@@ -1,6 +1,6 @@
 import { InvalidInput, type Provider, type Quote } from "@travel-hub/watch";
-import type { Deps } from "../deps.ts";
 import { daysBetween, isDate, shortDate } from "../dates.ts";
+import type { Deps } from "../deps.ts";
 
 export interface StayOption {
   key: string;

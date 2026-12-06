@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { checkAndNotify, getTrip, listTrips, NAMESPACE, rankTrip, loadRankInputs, saveTrip, describeTrip, shortDate } from "@travel-hub/core";
+import { checkAndNotify, describeTrip, getTrip, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, shortDate } from "@travel-hub/core";
 import { formatMoney, listAlerts, listWatches } from "@travel-hub/watch";
 import { type AppContext, openContext, subscribeUrl } from "./context.ts";
-import { appBuildBlocker, buildDashboard, buildMacApp, APP_PATH } from "./macApp.ts";
+import { APP_PATH, appBuildBlocker, buildDashboard, buildMacApp } from "./macApp.ts";
 import { runMcpServer } from "./mcp.ts";
 import { NTFY_TOPIC_KEY, newTopic, ntfyNotifier } from "./ntfy.ts";
 import { installPyTools, pyToolVersions } from "./pyTools.ts";

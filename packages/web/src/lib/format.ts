@@ -1,0 +1,65 @@
+const usdWhole = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+
+/** $1,234 (travel prices read best without cents). */
+export function money(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return "—";
+  return usdWhole.format(Math.round(cents / 100));
+}
+
+/** $1.2K for tight spots. */
+export function moneyCompact(cents: number): string {
+  const d = cents / 100;
+  if (d >= 10_000) return `$${Math.round(d / 1000)}K`;
+  if (d >= 1000) return `$${(d / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+  return `$${Math.round(d)}`;
+}
+
+function parse(date: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y!, (m ?? 1) - 1, d ?? 1);
+}
+
+/** Thu, Mar 4 */
+export function day(date: string): string {
+  return parse(date.slice(0, 10)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** Mar 4 */
+export function dayShort(date: string): string {
+  return parse(date.slice(0, 10)).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/** "3:15 PM" from a provider's local time string (no time zone conversion). */
+export function clock(local: string): string {
+  const [h, m] = local.slice(11, 16).split(":").map(Number);
+  const hh = h! % 12 === 0 ? 12 : h! % 12;
+  return `${hh}:${String(m).padStart(2, "0")} ${h! < 12 ? "AM" : "PM"}`;
+}
+
+export function duration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h ? `${h}h${m ? ` ${m}m` : ""}` : `${m}m`;
+}
+
+/** "Dec 6, 3:04 PM" */
+export function moment(iso: string): string {
+  const d = new Date(iso);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleString("en-US", { month: "short", day: "numeric", year: sameYear ? undefined : "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** "5 min ago", "3 hours ago", "in 2 hours" */
+export function ago(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return "never";
+  const diff = now - Date.parse(iso);
+  const future = diff < 0;
+  const m = Math.round(Math.abs(diff) / 60_000);
+  const text = m < 1 ? "just now" : m < 60 ? `${m} min` : m < 60 * 36 ? `${Math.round(m / 60)} hour${Math.round(m / 60) === 1 ? "" : "s"}` : `${Math.round(m / 1440)} days`;
+  if (text === "just now") return text;
+  return future ? `in ${text}` : `${text} ago`;
+}
+
+export function stopsLabel(stops: number): string {
+  return stops === 0 ? "Nonstop" : `${stops} stop${stops > 1 ? "s" : ""}`;
+}

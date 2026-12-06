@@ -1,7 +1,7 @@
 import { listAlerts, migrate, type Notifier } from "@travel-hub/watch";
 import { describe, expect, it } from "vitest";
-import { ALL_MIGRATIONS, checkAndNotify, type Deps, getTrip, loadRankInputs, rankTrip, saveTrip, stayPairs, validateSpec } from "../src/index.ts";
 import { memDb } from "../../watch/test/memdb.ts";
+import { ALL_MIGRATIONS, checkAndNotify, type Deps, getTrip, loadRankInputs, rankTrip, saveTrip, stayPairs, validateSpec } from "../src/index.ts";
 import { fakeTools } from "./fakeTools.ts";
 
 // A synthetic three-leg trip: home → beach (window), a beach stay, beach → wedding, wedding → home.

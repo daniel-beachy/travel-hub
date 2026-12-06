@@ -1,6 +1,6 @@
 import { InvalidInput, type Provider, type Quote } from "@travel-hub/watch";
-import type { Deps } from "../deps.ts";
 import { isDate, shortDate } from "../dates.ts";
+import type { Deps } from "../deps.ts";
 
 export type MaxStops = "ANY" | "0" | "1" | "2+";
 

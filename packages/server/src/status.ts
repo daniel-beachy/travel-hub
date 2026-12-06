@@ -1,5 +1,5 @@
-import { listWatches } from "@travel-hub/watch";
 import { NAMESPACE } from "@travel-hub/core";
+import { listWatches } from "@travel-hub/watch";
 import { type AppContext, subscribeUrl } from "./context.ts";
 import { pyToolVersions } from "./pyTools.ts";
 import { scheduleLoaded } from "./schedule.ts";

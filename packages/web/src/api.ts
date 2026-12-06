@@ -1,0 +1,57 @@
+import type { LegSpec, TripOverview, TripStatus } from "@travel-hub/core";
+import type { Alert, SeriesRow, Watch } from "@travel-hub/watch";
+
+export type { Alert, TripOverview, Watch };
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
+  const res = await fetch(path, {
+    method: method ?? (body === undefined ? "GET" : "POST"),
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status);
+  return data as T;
+}
+
+export interface TripSummary {
+  id: number;
+  slug: string;
+  name: string;
+  status: TripStatus;
+  legs: LegSpec[];
+  stays: { id: string; label: string }[];
+  travelers: number;
+  best_total_cents: number | null;
+  best_at: string | null;
+  last_checked_at: string | null;
+  errors: number;
+}
+
+export interface WatchSummary extends Watch {
+  trip: { id: number; slug: string; name: string } | null;
+  series_count: number;
+  priced_count: number;
+  cheapest: { series: string; label: string | null; price_cents: number | null; low_cents: number | null } | null;
+}
+
+export type SeriesView = Omit<SeriesRow, "last_detail"> & { shortlisted?: boolean };
+
+export interface Status {
+  data_dir: string;
+  schedule: { installed: boolean; every_minutes: number };
+  notifications: { configured: boolean; service?: string; subscribe_url?: string; topic?: string };
+  price_tools: Record<string, string | null>;
+  watches: { total: number; active: number; failing: { id: number; label: string; error: string }[] };
+  last_check_at: string | null;
+  next_check_at: string | null;
+  checking: boolean;
+}
