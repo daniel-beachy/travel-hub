@@ -1,0 +1,91 @@
+import { first, type SqlDriver, type SqlValue } from "./driver.ts";
+import { NotFound } from "./errors.ts";
+import type { Alert, NewAlert, Notifier } from "./types.ts";
+
+interface AlertDbRow extends Omit<Alert, "data"> {
+  data: string | null;
+}
+
+const toAlert = (r: AlertDbRow): Alert => ({ ...r, data: r.data ? JSON.parse(r.data) : null });
+
+export async function addAlert(db: SqlDriver, a: NewAlert, now: Date): Promise<Alert> {
+  await db.run(
+    "INSERT INTO alerts (namespace, watch_id, series, owner_ref, kind, title, message, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [a.namespace, a.watch_id ?? null, a.series ?? null, a.owner_ref ?? null, a.kind, a.title, a.message, a.data === undefined ? null : JSON.stringify(a.data), now.toISOString()],
+  );
+  const r = await first<AlertDbRow>(db, "SELECT * FROM alerts WHERE id = last_insert_rowid()");
+  return toAlert(r!);
+}
+
+export async function listAlerts(
+  db: SqlDriver,
+  filter: { namespace?: string; includeDismissed?: boolean; ownerPrefix?: string; limit?: number } = {},
+): Promise<Alert[]> {
+  const where: string[] = [];
+  const params: SqlValue[] = [];
+  if (filter.namespace) {
+    where.push("namespace = ?");
+    params.push(filter.namespace);
+  }
+  if (!filter.includeDismissed) where.push("dismissed_at IS NULL");
+  if (filter.ownerPrefix) {
+    where.push("owner_ref LIKE ?");
+    params.push(`${filter.ownerPrefix}%`);
+  }
+  params.push(filter.limit ?? 100);
+  const rows = await db.all<AlertDbRow>(`SELECT * FROM alerts ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`, params);
+  return rows.map(toAlert);
+}
+
+export async function dismissAlert(db: SqlDriver, id: number, now: Date): Promise<Alert> {
+  const r = await first<AlertDbRow>(db, "SELECT * FROM alerts WHERE id = ?", [id]);
+  if (!r) throw new NotFound(`No alert ${id}`);
+  await db.run("UPDATE alerts SET dismissed_at = COALESCE(dismissed_at, ?) WHERE id = ?", [now.toISOString(), id]);
+  return toAlert((await first<AlertDbRow>(db, "SELECT * FROM alerts WHERE id = ?", [id]))!);
+}
+
+/**
+ * Push every alert not yet sent, as one notification. Pushing never blocks
+ * recording: a failure is kept on the alerts and retried next time.
+ * Alerts older than two days are marked sent without pushing, so an outage
+ * doesn't end in a flood of stale prices.
+ */
+export async function sendPendingAlerts(db: SqlDriver, notifier: Notifier | null, now: Date, opts: { click?: string } = {}): Promise<{ sent: number; error?: string }> {
+  const pending = (await db.all<AlertDbRow>("SELECT * FROM alerts WHERE notified_at IS NULL AND dismissed_at IS NULL ORDER BY id")).map(toAlert);
+  if (pending.length === 0) return { sent: 0 };
+  const stale = new Date(now.getTime() - 2 * 86400_000).toISOString();
+  const fresh = pending.filter((a) => a.created_at >= stale);
+  const staleIds = pending.filter((a) => a.created_at < stale).map((a) => a.id);
+  for (const id of staleIds) await db.run("UPDATE alerts SET notified_at = ?, notify_error = 'skipped: stale' WHERE id = ?", [now.toISOString(), id]);
+  if (fresh.length === 0) return { sent: 0 };
+  if (!notifier) return { sent: 0, error: "No notifier set up" };
+  const push = composePush(fresh);
+  try {
+    await notifier.send({ ...push, click: opts.click });
+    for (const a of fresh) await db.run("UPDATE alerts SET notified_at = ?, notify_error = NULL WHERE id = ?", [now.toISOString(), a.id]);
+    return { sent: fresh.length };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    for (const a of fresh) await db.run("UPDATE alerts SET notify_error = ? WHERE id = ?", [msg, a.id]);
+    return { sent: 0, error: msg };
+  }
+}
+
+const ORDER: Record<string, number> = { trip_best: 0, below_target: 1, new_low: 2, watch_error: 3, summary: 4 };
+
+/** One push for many alerts: the most important first, then a line each. */
+export function composePush(alerts: Alert[]): { title: string; message: string; tags: string[]; priority: number } {
+  const sorted = [...alerts].sort((a, b) => (ORDER[a.kind] ?? 9) - (ORDER[b.kind] ?? 9) || a.id - b.id);
+  const top = sorted[0]!;
+  const errorsOnly = sorted.every((a) => a.kind === "watch_error");
+  const title = sorted.length === 1 ? top.title : `${top.title} (+${sorted.length - 1} more)`;
+  const lines = sorted.slice(0, 12).map((a) => (sorted.length === 1 ? a.message : `• ${a.title}: ${a.message}`));
+  if (sorted.length > 12) lines.push(`…and ${sorted.length - 12} more in Travel Hub`);
+  const important = sorted.some((a) => a.kind === "trip_best" || a.kind === "below_target");
+  return {
+    title,
+    message: lines.join("\n"),
+    tags: [errorsOnly ? "warning" : "chart_with_downwards_trend"],
+    priority: errorsOnly ? 2 : important ? 4 : 3,
+  };
+}

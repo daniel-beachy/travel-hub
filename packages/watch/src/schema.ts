@@ -1,0 +1,94 @@
+import type { Migration } from "./migrate.ts";
+
+/** The watch core's tables. Generic: nothing here knows about travel. */
+export const WATCH_MIGRATIONS: Migration[] = [
+  {
+    id: "watch:0001_init",
+    sql: `
+CREATE TABLE watches (
+  id INTEGER PRIMARY KEY,
+  namespace TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL,
+  params TEXT NOT NULL,
+  owner_ref TEXT,
+  interval_minutes INTEGER NOT NULL,
+  target_cents INTEGER,
+  min_drop_cents INTEGER,
+  min_drop_pct REAL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_checked_at TEXT,
+  next_check_at TEXT,
+  last_error TEXT,
+  consecutive_errors INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX watches_owner ON watches(namespace, owner_ref) WHERE owner_ref IS NOT NULL;
+
+CREATE TABLE checks (
+  id INTEGER PRIMARY KEY,
+  watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  status TEXT NOT NULL,
+  provider TEXT,
+  error TEXT,
+  series_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX checks_watch ON checks(watch_id, started_at);
+
+CREATE TABLE observations (
+  id INTEGER PRIMARY KEY,
+  watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+  check_id INTEGER REFERENCES checks(id) ON DELETE SET NULL,
+  series TEXT NOT NULL,
+  observed_at TEXT NOT NULL,
+  price_cents INTEGER,
+  currency TEXT NOT NULL,
+  detail TEXT,
+  url TEXT
+);
+CREATE INDEX observations_series ON observations(watch_id, series, observed_at);
+
+CREATE TABLE series (
+  watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+  series TEXT NOT NULL,
+  label TEXT,
+  currency TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  last_price_cents INTEGER,
+  last_detail TEXT,
+  last_url TEXT,
+  low_cents INTEGER,
+  low_at TEXT,
+  high_cents INTEGER,
+  observations INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (watch_id, series)
+);
+
+CREATE TABLE alerts (
+  id INTEGER PRIMARY KEY,
+  namespace TEXT NOT NULL,
+  watch_id INTEGER REFERENCES watches(id) ON DELETE SET NULL,
+  series TEXT,
+  owner_ref TEXT,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  data TEXT,
+  created_at TEXT NOT NULL,
+  notified_at TEXT,
+  notify_error TEXT,
+  dismissed_at TEXT
+);
+CREATE INDEX alerts_created ON alerts(created_at);
+
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`,
+  },
+];

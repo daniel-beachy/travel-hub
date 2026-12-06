@@ -1,0 +1,101 @@
+/** One price a provider found: a single series of a watch at one moment. */
+export interface Quote {
+  /** Stable key for what is priced, e.g. "SEA-CZM-2027-03-04". */
+  series: string;
+  /** Human label for the series, e.g. "SEA → CZM, Thu Mar 4". */
+  label?: string;
+  /** Total price in cents, or null when nothing is available. */
+  price_cents: number | null;
+  currency: string;
+  /** The best option's facts, kept as JSON. */
+  detail?: unknown;
+  url?: string | null;
+}
+
+export interface ProviderRun {
+  /** Which source answered, e.g. "fli". */
+  provider: string;
+  quotes: Quote[];
+}
+
+/** Fetches the current prices for one watch. One provider per watch kind. */
+export type Provider = (params: Record<string, unknown>, ctx: { signal?: AbortSignal }) => Promise<ProviderRun>;
+export type ProviderRegistry = Record<string, Provider>;
+
+export interface Watch {
+  id: number;
+  namespace: string;
+  kind: string;
+  label: string;
+  params: Record<string, unknown>;
+  owner_ref: string | null;
+  interval_minutes: number;
+  target_cents: number | null;
+  min_drop_cents: number | null;
+  min_drop_pct: number | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  last_checked_at: string | null;
+  next_check_at: string | null;
+  last_error: string | null;
+  consecutive_errors: number;
+}
+
+export interface SeriesRow {
+  watch_id: number;
+  series: string;
+  label: string | null;
+  currency: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  last_price_cents: number | null;
+  last_detail: unknown;
+  last_url: string | null;
+  low_cents: number | null;
+  low_at: string | null;
+  high_cents: number | null;
+  observations: number;
+}
+
+export type AlertKind = "new_low" | "below_target" | "trip_best" | "watch_error" | "summary";
+
+export interface Alert {
+  id: number;
+  namespace: string;
+  watch_id: number | null;
+  series: string | null;
+  owner_ref: string | null;
+  kind: AlertKind | string;
+  title: string;
+  message: string;
+  data: unknown;
+  created_at: string;
+  notified_at: string | null;
+  notify_error: string | null;
+  dismissed_at: string | null;
+}
+
+export interface NewAlert {
+  namespace: string;
+  watch_id?: number | null;
+  series?: string | null;
+  owner_ref?: string | null;
+  kind: string;
+  title: string;
+  message: string;
+  data?: unknown;
+}
+
+/** Sends a push. Implementations: ntfy (server), a no-op in tests. */
+export interface Notifier {
+  send(push: { title: string; message: string; tags?: string[]; priority?: number; click?: string }): Promise<void>;
+}
+
+/** Drop thresholds: a change has to beat both to count. */
+export interface DropRule {
+  min_drop_cents: number;
+  min_drop_pct: number;
+}
+
+export const DEFAULT_DROP: DropRule = { min_drop_cents: 1500, min_drop_pct: 3 };

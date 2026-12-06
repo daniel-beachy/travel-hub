@@ -1,0 +1,10 @@
+#!/bin/sh
+# Reject data files outside a fixtures/ folder. This repo is public.
+bad=$(git diff --cached --name-only --diff-filter=ACMR \
+  | grep -Ei '\.(csv|db|sqlite|sqlite3)$' \
+  | grep -Ev '(^|/)fixtures/')
+if [ -n "$bad" ]; then
+  echo "pre-commit: refusing to commit data files outside fixtures/:" >&2
+  echo "$bad" >&2
+  exit 1
+fi
