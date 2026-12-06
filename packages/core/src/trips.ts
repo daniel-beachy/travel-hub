@@ -1,0 +1,308 @@
+import { first, InvalidInput, NotFound, retireWatches, type SqlDriver, upsertWatch, type Watch } from "@travel-hub/watch";
+import { addDays, dateRange, daysBetween, isDate } from "./dates.ts";
+import { NAMESPACE } from "./deps.ts";
+import type { FlightWatchParams, MaxStops } from "./providers/flights.ts";
+import type { StayWatchParams } from "./providers/stays.ts";
+
+export interface LegSpec {
+  id: string;
+  label: string;
+  from: string[];
+  to: string[];
+  /** Inclusive departure-date window. */
+  dates: { from: string; to: string };
+  max_stops?: MaxStops;
+}
+
+export interface StaySpec {
+  id: string;
+  label: string;
+  /** What to search Google Hotels for, e.g. "Cozumel". */
+  query: string;
+  /** The stay runs from this leg's arrival to the next leg's departure. */
+  after_leg: string;
+  before_leg: string;
+  min_nights?: number;
+  max_nights?: number;
+  min_rating?: number;
+  min_stars?: number;
+  /** Hotel keys (from search_stays) to rank and alert on. Empty: the cheapest hotel that meets the filters. */
+  shortlist?: string[];
+  /** Cost for the whole party between an airport and the stay, each way, e.g. { CUN: 12000, CZM: 2000 }. */
+  ground: Record<string, number>;
+  ground_note?: string;
+}
+
+export interface TripSpec {
+  travelers: number;
+  currency: string;
+  legs: LegSpec[];
+  stays: StaySpec[];
+  /** Extra cost per final arrival airport (e.g. a longer drive), with a note. */
+  home_ground?: Record<string, { cents: number; note?: string }>;
+  /** Per airline code: cents per traveler per flight for what the fare leaves out (e.g. a carry-on). */
+  bag_fees?: Record<string, number>;
+  bag_note?: string;
+  alerts?: { min_drop_cents?: number; min_drop_pct?: number };
+  /** Check intervals in minutes. */
+  intervals?: { flights?: number; stays?: number };
+}
+
+export type TripStatus = "planning" | "booked" | "done" | "archived";
+
+export interface Trip {
+  id: number;
+  slug: string;
+  name: string;
+  status: TripStatus;
+  spec: TripSpec;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  best_total_cents: number | null;
+  best_key: string | null;
+  best_at: string | null;
+  alerted_total_cents: number | null;
+}
+
+const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
+const AIRPORT = /^[A-Z]{3}$/;
+const STATUSES: TripStatus[] = ["planning", "booked", "done", "archived"];
+const STOPS: MaxStops[] = ["ANY", "0", "1", "2+"];
+
+function fail(msg: string): never {
+  throw new InvalidInput(msg);
+}
+
+function cents(v: unknown, what: string): number {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0) fail(`${what} must be a whole number of cents, 0 or more`);
+  return v;
+}
+
+/** Check a spec and fill defaults. Throws InvalidInput with a message Claude can act on. */
+export function validateSpec(input: unknown): TripSpec {
+  const s = input as TripSpec;
+  if (!s || typeof s !== "object") fail("spec must be an object");
+  const travelers = s.travelers ?? 2;
+  if (!Number.isInteger(travelers) || travelers < 1 || travelers > 9) fail("travelers must be 1–9");
+  if (!Array.isArray(s.legs) || s.legs.length === 0) fail("spec.legs needs at least one leg");
+  const legIds = new Set<string>();
+  const legs = s.legs.map((l, i) => {
+    if (!ID.test(l?.id ?? "")) fail(`legs[${i}].id must be a short lowercase id like "out"`);
+    if (legIds.has(l.id)) fail(`Duplicate leg id ${l.id}`);
+    legIds.add(l.id);
+    const from = (l.from ?? []).map((a) => String(a).toUpperCase());
+    const to = (l.to ?? []).map((a) => String(a).toUpperCase());
+    if (!from.length || !to.length || ![...from, ...to].every((a) => AIRPORT.test(a))) fail(`legs[${i}] from/to must be lists of 3-letter airport codes`);
+    if (!isDate(l.dates?.from) || !isDate(l.dates?.to) || l.dates.to < l.dates.from) fail(`legs[${i}].dates needs from and to (YYYY-MM-DD), to on or after from`);
+    if (daysBetween(l.dates.from, l.dates.to) > 13) fail(`legs[${i}].dates spans more than two weeks; use flight_dates to explore wide windows`);
+    if (l.max_stops !== undefined && !STOPS.includes(l.max_stops)) fail(`legs[${i}].max_stops must be one of ${STOPS.join(", ")}`);
+    if (i > 0 && l.dates.to < s.legs[i - 1]!.dates.from) fail(`legs[${i}] ends before the previous leg starts`);
+    return { id: l.id, label: l.label?.trim() || l.id, from, to, dates: { from: l.dates.from, to: l.dates.to }, max_stops: l.max_stops ?? "ANY" };
+  });
+  const order = legs.map((l) => l.id);
+  const stayIds = new Set<string>();
+  const stays = (s.stays ?? []).map((st, i) => {
+    if (!ID.test(st?.id ?? "")) fail(`stays[${i}].id must be a short lowercase id`);
+    if (stayIds.has(st.id)) fail(`Duplicate stay id ${st.id}`);
+    stayIds.add(st.id);
+    const a = order.indexOf(st.after_leg);
+    const b = order.indexOf(st.before_leg);
+    if (a < 0 || b !== a + 1) fail(`stays[${i}] must sit between two consecutive legs (after_leg, before_leg)`);
+    if (!st.query?.trim()) fail(`stays[${i}].query is required (e.g. a town name)`);
+    const ground: Record<string, number> = {};
+    for (const [ap, v] of Object.entries(st.ground ?? {})) {
+      if (!AIRPORT.test(ap)) fail(`stays[${i}].ground keys must be airport codes`);
+      ground[ap] = cents(v, `stays[${i}].ground.${ap}`);
+    }
+    const minN = st.min_nights ?? 1;
+    const maxN = st.max_nights ?? 30;
+    if (!(minN >= 1 && maxN >= minN)) fail(`stays[${i}] min_nights/max_nights are inconsistent`);
+    return {
+      id: st.id,
+      label: st.label?.trim() || st.query,
+      query: st.query.trim(),
+      after_leg: st.after_leg,
+      before_leg: st.before_leg,
+      min_nights: minN,
+      max_nights: maxN,
+      min_rating: st.min_rating,
+      min_stars: st.min_stars,
+      shortlist: st.shortlist ?? [],
+      ground,
+      ground_note: st.ground_note,
+    };
+  });
+  const bag_fees: Record<string, number> = {};
+  for (const [al, v] of Object.entries(s.bag_fees ?? {})) {
+    if (!/^[A-Z0-9]{2}$/.test(al)) fail("bag_fees keys must be 2-character airline codes");
+    bag_fees[al] = cents(v, `bag_fees.${al}`);
+  }
+  const home_ground: Record<string, { cents: number; note?: string }> = {};
+  for (const [ap, v] of Object.entries(s.home_ground ?? {})) {
+    if (!AIRPORT.test(ap)) fail("home_ground keys must be airport codes");
+    home_ground[ap] = { cents: cents(v?.cents, `home_ground.${ap}.cents`), note: v?.note };
+  }
+  return {
+    travelers,
+    currency: s.currency ?? "USD",
+    legs,
+    stays,
+    home_ground,
+    bag_fees,
+    bag_note: s.bag_note,
+    alerts: s.alerts,
+    intervals: { flights: s.intervals?.flights ?? 360, stays: s.intervals?.stays ?? 720 },
+  };
+}
+
+interface TripRow extends Omit<Trip, "spec"> {
+  spec: string;
+}
+const toTrip = (r: TripRow): Trip => ({ ...r, spec: JSON.parse(r.spec) });
+
+export async function listTrips(db: SqlDriver, opts: { includeArchived?: boolean } = {}): Promise<Trip[]> {
+  const rows = await db.all<TripRow>(`SELECT * FROM trips ${opts.includeArchived ? "" : "WHERE status != 'archived'"} ORDER BY created_at DESC`);
+  return rows.map(toTrip);
+}
+
+export async function getTrip(db: SqlDriver, idOrSlug: number | string): Promise<Trip> {
+  const r =
+    typeof idOrSlug === "number" || /^\d+$/.test(String(idOrSlug))
+      ? await first<TripRow>(db, "SELECT * FROM trips WHERE id = ?", [Number(idOrSlug)])
+      : await first<TripRow>(db, "SELECT * FROM trips WHERE slug = ?", [String(idOrSlug)]);
+  if (!r) throw new NotFound(`No trip ${idOrSlug}`);
+  return toTrip(r);
+}
+
+export const tripOwner = (tripId: number) => `trip:${tripId}/`;
+
+/** The stay's possible (check-in, check-out) pairs: arrival dates of the leg before (and the day after, for red-eyes) × departure dates of the leg after. */
+export function stayPairs(spec: TripSpec, stay: StaySpec): { check_in: string; check_out: string }[] {
+  const before = spec.legs.find((l) => l.id === stay.after_leg)!;
+  const after = spec.legs.find((l) => l.id === stay.before_leg)!;
+  const ins = dateRange(before.dates.from, addDays(before.dates.to, 1));
+  const outs = dateRange(after.dates.from, after.dates.to);
+  const pairs: { check_in: string; check_out: string }[] = [];
+  for (const i of ins)
+    for (const o of outs) {
+      const n = daysBetween(i, o);
+      if (n >= (stay.min_nights ?? 1) && n <= (stay.max_nights ?? 30)) pairs.push({ check_in: i, check_out: o });
+    }
+  return pairs;
+}
+
+/** Create or update a trip's watches from its spec; watches for removed legs or stays are paused. */
+export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date): Promise<Watch[]> {
+  const spec = trip.spec;
+  const active = trip.status === "planning";
+  const drop = { min_drop_cents: spec.alerts?.min_drop_cents ?? null, min_drop_pct: spec.alerts?.min_drop_pct ?? null };
+  const watches: Watch[] = [];
+  for (const leg of spec.legs) {
+    const params: FlightWatchParams = {
+      from: leg.from,
+      to: leg.to,
+      dates: dateRange(leg.dates.from, leg.dates.to),
+      passengers: spec.travelers,
+      max_stops: leg.max_stops,
+      currency: spec.currency,
+    };
+    watches.push(
+      await upsertWatch(
+        db,
+        {
+          namespace: NAMESPACE,
+          kind: "flight",
+          label: `${trip.name}: ${leg.label}`,
+          params: params as unknown as Record<string, unknown>,
+          owner_ref: `${tripOwner(trip.id)}leg:${leg.id}`,
+          interval_minutes: spec.intervals?.flights ?? 360,
+          active,
+          ...drop,
+        },
+        now,
+      ),
+    );
+  }
+  for (const stay of spec.stays) {
+    const params: StayWatchParams = { query: stay.query, pairs: stayPairs(spec, stay), adults: spec.travelers, currency: spec.currency, shortlist: stay.shortlist };
+    watches.push(
+      await upsertWatch(
+        db,
+        {
+          namespace: NAMESPACE,
+          kind: "stay",
+          label: `${trip.name}: ${stay.label} stays`,
+          params: params as unknown as Record<string, unknown>,
+          owner_ref: `${tripOwner(trip.id)}stay:${stay.id}`,
+          interval_minutes: spec.intervals?.stays ?? 720,
+          active,
+          ...drop,
+        },
+        now,
+      ),
+    );
+  }
+  await retireWatches(
+    db,
+    NAMESPACE,
+    tripOwner(trip.id),
+    watches.map((w) => w.owner_ref!),
+    now,
+  );
+  return watches;
+}
+
+function slugify(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 40) || "trip"
+  );
+}
+
+/** Create a trip, or update it when `id_or_slug` names one. Its watches follow its spec. */
+export async function saveTrip(
+  db: SqlDriver,
+  input: { id_or_slug?: string | number; name?: string; status?: TripStatus; spec?: unknown; notes?: string | null; slug?: string },
+  now: Date,
+): Promise<{ trip: Trip; watches: Watch[] }> {
+  const ts = now.toISOString();
+  if (input.status !== undefined && !STATUSES.includes(input.status)) fail(`status must be one of ${STATUSES.join(", ")}`);
+  return db.transaction(async () => {
+    let trip: Trip;
+    if (input.id_or_slug !== undefined) {
+      const existing = await getTrip(db, input.id_or_slug);
+      const spec = input.spec === undefined ? existing.spec : validateSpec(input.spec);
+      await db.run("UPDATE trips SET name = ?, status = ?, spec = ?, notes = ?, updated_at = ? WHERE id = ?", [
+        input.name?.trim() || existing.name,
+        input.status ?? existing.status,
+        JSON.stringify(spec),
+        input.notes === undefined ? existing.notes : input.notes,
+        ts,
+        existing.id,
+      ]);
+      trip = await getTrip(db, existing.id);
+    } else {
+      if (!input.name?.trim()) fail("name is required for a new trip");
+      const spec = validateSpec(input.spec);
+      let slug = input.slug ? slugify(input.slug) : slugify(input.name);
+      for (let n = 2; await first(db, "SELECT 1 FROM trips WHERE slug = ?", [slug]); n++) slug = `${slugify(input.slug ?? input.name)}-${n}`;
+      await db.run("INSERT INTO trips (slug, name, status, spec, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+        slug,
+        input.name.trim(),
+        input.status ?? "planning",
+        JSON.stringify(spec),
+        input.notes ?? null,
+        ts,
+        ts,
+      ]);
+      trip = await getTrip(db, slug);
+    }
+    const watches = await syncTripWatches(db, trip, now);
+    return { trip, watches };
+  });
+}

@@ -1,0 +1,29 @@
+import { type Alert, type ProviderRegistry, type RunResult, runChecks, sendPendingAlerts } from "@travel-hub/watch";
+import { type Deps, NAMESPACE } from "./deps.ts";
+import { flightProvider } from "./providers/flights.ts";
+import { stayProvider } from "./providers/stays.ts";
+import { tripsTouched, updateTripBest } from "./tripAlerts.ts";
+
+export function providers(deps: Deps): ProviderRegistry {
+  return { flight: flightProvider(deps), stay: stayProvider(deps) };
+}
+
+export interface CheckRun extends RunResult {
+  trip_alerts: Alert[];
+  push: { sent: number; error?: string };
+}
+
+/** One scheduled run: check due watches (or the given ones), re-rank touched trips, push alerts. */
+export async function checkAndNotify(deps: Deps, opts: { ids?: number[] } = {}): Promise<CheckRun> {
+  const result = await runChecks(deps.db, providers(deps), { now: deps.now, ids: opts.ids, namespace: NAMESPACE, log: deps.log });
+  const trip_alerts: Alert[] = [];
+  for (const trip of await tripsTouched(
+    deps.db,
+    result.touched.map((w) => w.owner_ref),
+  )) {
+    const a = await updateTripBest(deps.db, trip, deps.now());
+    if (a) trip_alerts.push(a);
+  }
+  const push = await sendPendingAlerts(deps.db, deps.notifier, deps.now());
+  return { ...result, trip_alerts, push };
+}

@@ -1,0 +1,173 @@
+import { InvalidInput, type Provider, type Quote } from "@travel-hub/watch";
+import type { Deps } from "../deps.ts";
+import { daysBetween, isDate, shortDate } from "../dates.ts";
+
+export interface StayOption {
+  key: string;
+  name: string;
+  /** Google's nightly "from" price, usually before taxes and fees. */
+  nightly_cents: number | null;
+  total_cents: number | null;
+  nights: number;
+  currency: string;
+  stars: number | null;
+  rating: number | null;
+  reviews: number | null;
+  amenities: string[];
+  deal_pct: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  check_in: string;
+  check_out: string;
+}
+
+export interface StaySearch {
+  query: string;
+  check_in: string;
+  check_out: string;
+  adults: number;
+  currency?: string;
+  sort?: "RELEVANCE" | "LOWEST_PRICE" | "HIGHEST_RATING" | "MOST_REVIEWED";
+  max_results?: number;
+}
+
+function validate(s: { check_in: string; check_out: string; adults: number }) {
+  if (!isDate(s.check_in) || !isDate(s.check_out) || s.check_out <= s.check_in) throw new InvalidInput("check_out must be after check_in (YYYY-MM-DD)");
+  if (!(s.adults >= 1 && s.adults <= 12)) throw new InvalidInput("adults must be 1–12");
+}
+
+interface StaysHotel {
+  name: string;
+  entity_key: string;
+  display_price: number | null;
+  currency?: string;
+  star_class?: number | null;
+  overall_rating?: number | null;
+  review_count?: number | null;
+  amenities?: string[];
+  deal_pct?: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+function toOption(h: StaysHotel, check_in: string, check_out: string, currency: string): StayOption {
+  const nights = daysBetween(check_in, check_out);
+  const nightly = typeof h.display_price === "number" ? Math.round(h.display_price * 100) : null;
+  return {
+    key: h.entity_key,
+    name: h.name,
+    nightly_cents: nightly,
+    total_cents: nightly === null ? null : nightly * nights,
+    nights,
+    currency: h.currency ?? currency,
+    stars: h.star_class ?? null,
+    rating: h.overall_rating ?? null,
+    reviews: h.review_count ?? null,
+    amenities: h.amenities ?? [],
+    deal_pct: h.deal_pct ?? null,
+    latitude: h.latitude ?? null,
+    longitude: h.longitude ?? null,
+    check_in,
+    check_out,
+  };
+}
+
+export function parseStays(json: unknown, check_in: string, check_out: string, currency = "USD"): StayOption[] {
+  const data = json as { success?: boolean; hotels?: StaysHotel[]; hotel?: StaysHotel; error?: string };
+  if (!data || data.success === false) throw new Error(`stays: ${data?.error ?? "search failed"}`);
+  const hotels = data.hotels ?? (data.hotel ? [data.hotel] : []);
+  return hotels.filter((h) => h?.entity_key && h.name).map((h) => toOption(h, check_in, check_out, currency));
+}
+
+export async function searchStays(deps: Pick<Deps, "tools">, s: StaySearch): Promise<StayOption[]> {
+  validate(s);
+  if (!s.query.trim()) throw new InvalidInput("query is required");
+  const args = [
+    "search",
+    s.query,
+    "--check-in",
+    s.check_in,
+    "--check-out",
+    s.check_out,
+    "--adults",
+    String(s.adults),
+    "--currency",
+    s.currency ?? "USD",
+    "--max-results",
+    String(Math.min(25, s.max_results ?? 25)),
+    "--format",
+    "json",
+  ];
+  if (s.sort) args.push("--sort-by", s.sort);
+  return parseStays(await deps.tools.json("stays", args), s.check_in, s.check_out, s.currency);
+}
+
+export async function stayDetails(deps: Pick<Deps, "tools">, s: { key: string; check_in: string; check_out: string; currency?: string }): Promise<unknown> {
+  validate({ ...s, adults: 1 });
+  return deps.tools.json("stays", ["details", s.key, "--check-in", s.check_in, "--check-out", s.check_out, "--currency", s.currency ?? "USD", "--format", "json"]);
+}
+
+export interface StayWatchParams {
+  query: string;
+  pairs: { check_in: string; check_out: string }[];
+  adults: number;
+  currency?: string;
+  /** Hotel keys to always price (looked up one by one if the search misses them) and to alert on. */
+  shortlist?: string[];
+}
+
+export const staySeries = (key: string, check_in: string, check_out: string) => `${key}|${check_in}|${check_out}`;
+
+export function parseStaySeries(series: string): { key: string; check_in: string; check_out: string } | null {
+  const [key, check_in, check_out] = series.split("|");
+  return key && isDate(check_in) && isDate(check_out) ? { key, check_in, check_out } : null;
+}
+
+/**
+ * One quote per hotel per (check-in, check-out): the stay's total at Google's
+ * nightly price. Only shortlisted hotels can alert; the rest are recorded
+ * quietly for the trip ranking.
+ */
+export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provider {
+  return async (raw) => {
+    const p = raw as unknown as StayWatchParams;
+    const shortlist = new Set(p.shortlist ?? []);
+    const quotes: Quote[] = [];
+    const errors: string[] = [];
+    let calls = 0;
+    for (const pair of p.pairs) {
+      const seen = new Set<string>();
+      const push = (o: StayOption) => {
+        if (seen.has(o.key)) return;
+        seen.add(o.key);
+        quotes.push({
+          series: staySeries(o.key, pair.check_in, pair.check_out),
+          label: `${o.name}, ${shortDate(pair.check_in)} (${o.nights} nights)`,
+          price_cents: o.total_cents,
+          currency: o.currency,
+          detail: o,
+          quiet: !shortlist.has(o.key),
+        });
+      };
+      try {
+        if (calls++ > 0) await deps.sleep(1000);
+        for (const o of await searchStays(deps, { query: p.query, ...pair, adults: p.adults, currency: p.currency })) push(o);
+      } catch (err) {
+        errors.push(`${p.query} ${pair.check_in}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      for (const key of shortlist) {
+        if (seen.has(key)) continue;
+        try {
+          await deps.sleep(1000);
+          const json = await stayDetails(deps, { key, ...pair, currency: p.currency });
+          for (const o of parseStays(json, pair.check_in, pair.check_out, p.currency)) push(o);
+        } catch (err) {
+          errors.push(`${key} ${pair.check_in}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    if (quotes.length === 0 && errors.length > 0) throw new Error(errors.slice(0, 3).join("; "));
+    if (errors.length) deps.log?.(`  ${errors.length} stay searches failed: ${errors[0]}`);
+    return { provider: "stays", quotes };
+  };
+}

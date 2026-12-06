@@ -10,6 +10,8 @@ export interface Quote {
   /** The best option's facts, kept as JSON. */
   detail?: unknown;
   url?: string | null;
+  /** Record the price but never alert on it (e.g. every hotel in a search, not just the shortlist). */
+  quiet?: boolean;
 }
 
 export interface ProviderRun {

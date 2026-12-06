@@ -80,7 +80,7 @@ export async function recordQuotes(
         ],
       );
       const label = q.label ?? before?.label ?? q.series;
-      for (const hit of evaluateSeries(before, q.price_cents, watch.target_cents, rule)) {
+      for (const hit of q.quiet ? [] : evaluateSeries(before, q.price_cents, watch.target_cents, rule)) {
         if (hit.kind === "new_low") {
           alerts.push(
             await addAlert(

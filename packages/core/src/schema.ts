@@ -1,0 +1,26 @@
+import { type Migration, WATCH_MIGRATIONS } from "@travel-hub/watch";
+
+export const TRAVEL_MIGRATIONS: Migration[] = [
+  {
+    id: "travel:0001_trips",
+    sql: `
+CREATE TABLE trips (
+  id INTEGER PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'planning',
+  spec TEXT NOT NULL,
+  notes TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  best_total_cents INTEGER,
+  best_key TEXT,
+  best_at TEXT,
+  alerted_total_cents INTEGER
+);
+`,
+  },
+];
+
+/** Every migration for the hub's database, watch core first. */
+export const ALL_MIGRATIONS: Migration[] = [...WATCH_MIGRATIONS, ...TRAVEL_MIGRATIONS];
