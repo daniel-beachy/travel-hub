@@ -15,6 +15,8 @@ export interface Deps {
   /** Pause between calls to Google. Tests pass a no-op. */
   sleep: (ms: number) => Promise<void>;
   log?: (line: string) => void;
+  /** Take the one-check-at-a-time lock; null when another run holds it. */
+  lock?: () => (() => void) | null;
 }
 
 export const NAMESPACE = "travel";

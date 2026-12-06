@@ -1,4 +1,4 @@
-import { type Alert, type ProviderRegistry, type RunResult, runChecks, sendPendingAlerts } from "@travel-hub/watch";
+import { type Alert, InvalidInput, type ProviderRegistry, type RunResult, runChecks, sendPendingAlerts } from "@travel-hub/watch";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { flightProvider } from "./providers/flights.ts";
 import { stayProvider } from "./providers/stays.ts";
@@ -15,6 +15,16 @@ export interface CheckRun extends RunResult {
 
 /** One scheduled run: check due watches (or the given ones), re-rank touched trips, push alerts. */
 export async function checkAndNotify(deps: Deps, opts: { ids?: number[] } = {}): Promise<CheckRun> {
+  const release = deps.lock ? deps.lock() : () => {};
+  if (!release) throw new InvalidInput("A price check is already running; try again in a minute or two.");
+  try {
+    return await checkAndNotifyUnlocked(deps, opts);
+  } finally {
+    release();
+  }
+}
+
+async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Promise<CheckRun> {
   const result = await runChecks(deps.db, providers(deps), { now: deps.now, ids: opts.ids, namespace: NAMESPACE, log: deps.log });
   const trip_alerts: Alert[] = [];
   for (const trip of await tripsTouched(

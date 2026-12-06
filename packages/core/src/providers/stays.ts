@@ -28,6 +28,8 @@ export interface StaySearch {
   adults: number;
   currency?: string;
   sort?: "RELEVANCE" | "LOWEST_PRICE" | "HIGHEST_RATING" | "MOST_REVIEWED";
+  /** Hotels only, or vacation rentals only. Default: both. */
+  property_type?: "HOTELS" | "VACATION_RENTALS";
   max_results?: number;
 }
 
@@ -99,6 +101,7 @@ export async function searchStays(deps: Pick<Deps, "tools">, s: StaySearch): Pro
     "json",
   ];
   if (s.sort) args.push("--sort-by", s.sort);
+  if (s.property_type) args.push("--property-type", s.property_type);
   return parseStays(await deps.tools.json("stays", args), s.check_in, s.check_out, s.currency);
 }
 
