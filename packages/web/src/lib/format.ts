@@ -63,3 +63,13 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 export function stopsLabel(stops: number): string {
   return stops === 0 ? "Nonstop" : `${stops} stop${stops > 1 ? "s" : ""}`;
 }
+
+/** "Mar 1 – 14, 2027" or "Dec 28, 2026 – Jan 3, 2027". */
+export function tripRange(from: string, to: string): string {
+  const a = parse(from.slice(0, 10));
+  const b = parse(to.slice(0, 10));
+  const md = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (a.getFullYear() !== b.getFullYear()) return `${md(a)}, ${a.getFullYear()} – ${md(b)}, ${b.getFullYear()}`;
+  if (a.getMonth() === b.getMonth()) return `${md(a)} – ${b.getDate()}, ${b.getFullYear()}`;
+  return `${md(a)} – ${md(b)}, ${b.getFullYear()}`;
+}

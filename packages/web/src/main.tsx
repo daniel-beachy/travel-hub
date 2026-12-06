@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
-import { Shell } from "./components/Shell.tsx";
+import { BrowserRouter, Route, Routes } from "react-router";
+import { NotFound, Shell } from "./components/Shell.tsx";
 import { Alerts } from "./pages/Alerts.tsx";
 import { Setup } from "./pages/Setup.tsx";
 import { Trip } from "./pages/Trip.tsx";
@@ -25,7 +25,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/watches/:id" element={<WatchPage />} />
             <Route path="/alerts" element={<Alerts />} />
             <Route path="/setup" element={<Setup />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Shell>
       </BrowserRouter>

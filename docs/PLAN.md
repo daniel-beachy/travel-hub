@@ -64,6 +64,7 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
   - `legs`, in order: `id`, `label`, `from` and `to` (lists of airports), `dates` (`from`..`to`, inclusive), `max_stops`.
   - `stays`: `id`, `label`, the search `query` (e.g. a town), `after_leg` and `before_leg` (the stay runs from the first leg's arrival to the next leg's departure), `min_nights`, `max_nights`, `min_rating`, `min_stars`, `shortlist` (hotel keys; if set, ranking uses the cheapest shortlisted hotel), and `ground`: the cost for the whole party of getting between each airport and the stay, each way (e.g. a ferry).
   - `home_ground`: an extra cost per final arrival airport (e.g. a longer drive), with a note.
+  - `gap_notes`: per leg, why nothing is priced between it and the next leg (e.g. staying with family). Without one, the ranking says those nights aren't priced.
   - `bag_fees`: per airline code, cents per traveler per flight for what the fare leaves out (e.g. a carry-on on a basic fare).
   - `alerts`: `min_drop_cents` and `min_drop_pct` for the trip's watches.
 - Saving a trip creates or updates its watches: one `flight` watch per leg (every from × to × date as series) and one `stay` watch per stay (one search per possible check-in date).

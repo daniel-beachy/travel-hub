@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import type { TripSummary } from "../api.ts";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
-import { ago, dayShort, money } from "../lib/format.ts";
+import { ago, money, tripRange } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
 
 export function Trips() {
@@ -23,7 +23,7 @@ export function Trips() {
                 <div className="min-w-0">
                   <div className="font-serif text-[18px] leading-snug tracking-tight">{t.name}</div>
                   <div className="mt-0.5 text-[12.5px] text-muted">
-                    {dayShort(t.legs[0]!.dates.from)} – {dayShort(t.legs.at(-1)!.dates.to)} · {t.legs.length} flights{t.stays.length ? ` · ${t.stays.map((s) => s.label).join(", ")}` : ""} · {t.travelers} travelers
+                    {tripRange(t.legs[0]!.dates.from, t.legs.at(-1)!.dates.to)} · {t.legs.length} flights{t.stays.length ? ` · ${t.stays.map((s) => s.label).join(", ")}` : ""} · {t.travelers} travelers
                   </div>
                 </div>
                 <span className="chip">{t.status}</span>

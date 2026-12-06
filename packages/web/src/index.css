@@ -149,6 +149,24 @@ label.field input:focus-visible {
     white-space: nowrap;
     cursor: pointer;
   }
+  /* Phones: controls at least 40px tall, and small inline links get a larger hit area without moving the layout. */
+  @media (pointer: coarse) {
+    .btn,
+    .field {
+      min-height: 40px;
+    }
+    .btn {
+      padding: 8px 12px;
+    }
+    .tap {
+      position: relative;
+    }
+    .tap::after {
+      content: "";
+      position: absolute;
+      inset: -12px -6px;
+    }
+  }
   .btn:hover:not(:disabled) {
     border-color: var(--faint);
   }

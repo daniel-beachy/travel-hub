@@ -1,7 +1,7 @@
 import { listAlerts, migrate, type Notifier } from "@travel-hub/watch";
 import { describe, expect, it } from "vitest";
 import { memDb } from "../../watch/test/memdb.ts";
-import { ALL_MIGRATIONS, checkAndNotify, type Deps, getTrip, loadRankInputs, rankTrip, saveTrip, stayPairs, validateSpec } from "../src/index.ts";
+import { ALL_MIGRATIONS, checkAndNotify, cleanName, type Deps, getTrip, loadRankInputs, rankTrip, saveTrip, stayPairs, validateSpec } from "../src/index.ts";
 import { fakeTools } from "./fakeTools.ts";
 
 // A synthetic three-leg trip: home → beach (window), a beach stay, beach → wedding, wedding → home.
@@ -71,6 +71,9 @@ describe("whole-trip ranking", () => {
     // WED→HMB is $20 cheaper but its $80 drive home makes HMA the better landing.
     expect(best.stays[0]).toMatchObject({ check_in: "2030-03-03", nights: 7 });
     expect(best.stays[0]!.hotel.name).toBe("Nice Resort");
+    expect(result.notes).toContain("Nights between the “To the wedding” and “Home” flights aren't priced.");
+    const noted = rankTrip({ ...trip.spec, gap_notes: { mid: "staying with family" } }, await loadRankInputs(deps.db, trip));
+    expect(noted.notes).toContain("No lodging between the “To the wedding” and “Home” flights: staying with family.");
     expect(best.breakdown).toEqual({
       fares: (500 + 200 + 400) * 100,
       bags: 2 * 2500, // one LC flight, two travelers
@@ -117,5 +120,14 @@ describe("whole-trip ranking", () => {
     await saveTrip(deps.db, { name: "Test trip", spec }, deps.now());
     const run = await checkAndNotify(deps);
     expect(run.outcomes[0]).toMatchObject({ status: "ok" });
+  });
+});
+
+describe("stay names", () => {
+  it("drops a scraped price at the start of a listing title", () => {
+    expect(cleanName("110Night Sep/Oct Beautiful Oceanfront Villa")).toBe("Sep/Oct Beautiful Oceanfront Villa");
+    expect(cleanName("$95/night Beach Condo")).toBe("Beach Condo");
+    expect(cleanName("Nice Resort")).toBe("Nice Resort");
+    expect(cleanName("1 Night Wonder")).toBe("1 Night Wonder");
   });
 });

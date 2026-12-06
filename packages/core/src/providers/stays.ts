@@ -57,7 +57,7 @@ function toOption(h: StaysHotel, check_in: string, check_out: string, currency: 
   const nightly = typeof h.display_price === "number" ? Math.round(h.display_price * 100) : null;
   return {
     key: h.entity_key,
-    name: h.name,
+    name: cleanName(h.name),
     nightly_cents: nightly,
     total_cents: nightly === null ? null : nightly * nights,
     nights,
@@ -173,4 +173,9 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provi
     if (errors.length) deps.log?.(`  ${errors.length} stay searches failed: ${errors[0]}`);
     return { provider: "stays", quotes };
   };
+}
+
+/** Listing titles sometimes start with a scraped price ("110Night Sep/Oct …", "$95/night …"). */
+export function cleanName(name: string): string {
+  return name.replace(/^(?:\$\d+\s*\/?\s*night|\d+night)\b[\s,:-]*/i, "").trim() || name;
 }

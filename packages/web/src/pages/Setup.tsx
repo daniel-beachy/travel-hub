@@ -8,7 +8,11 @@ function Row({ label, ok, children }: { label: string; ok: boolean | null; child
   return (
     <div className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-3 border-t border-line-soft px-4 py-3 first:border-t-0 max-sm:grid-cols-1 max-sm:gap-1">
       <div className="flex items-center gap-2 text-[13px] font-medium">
-        <span className={`h-2 w-2 shrink-0 rounded-full ${ok === null ? "bg-faint" : ok ? "bg-good" : "bg-alert"}`} aria-hidden="true" />
+        {ok === null ? (
+          <span className="w-2 shrink-0" aria-hidden="true" />
+        ) : (
+          <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-good" : "bg-alert"}`} role="img" aria-label={ok ? "Working" : "Needs attention"} />
+        )}
         {label}
       </div>
       <div className="min-w-0 text-[13px] text-muted">{children}</div>
@@ -32,8 +36,8 @@ export function Setup() {
         <Row label="Schedule" ok={data.schedule.installed}>
           {data.schedule.installed ? (
             <>
-              Checks run every {data.schedule.every_minutes} minutes while the Mac is awake and catch up after sleep. Last check {ago(data.last_check_at)}
-              {data.next_check_at ? `, next due ${ago(data.next_check_at)}` : ""}.
+              Every {data.schedule.every_minutes} minutes the Mac looks for prices that are due: flights are rechecked every 6 hours, hotels every 12. Checks pause while the Mac sleeps and catch up when it wakes. Last price check {ago(data.last_check_at)}
+              {data.next_check_at ? `; the next one is due ${ago(data.next_check_at)}` : ""}.
             </>
           ) : (
             <>
@@ -45,11 +49,11 @@ export function Setup() {
           {n.configured ? (
             <div className="grid gap-2">
               <div>
-                Pushes go through ntfy to the topic <Cmd>{n.topic ?? ""}</Cmd>. In the ntfy app, subscribe to that topic (or open{" "}
-                <a className="text-accent hover:underline" href={n.subscribe_url} target="_blank" rel="noreferrer">
-                  its page
-                </a>{" "}
-                on your phone). Keep the topic private.
+                Price alerts arrive on your phone through the free ntfy app. In the app, subscribe to the topic <Cmd>{n.topic ?? ""}</Cmd>, or{" "}
+                <a className="text-accent underline-offset-2 hover:underline" href={n.subscribe_url} target="_blank" rel="noreferrer">
+                  open the topic in a browser
+                </a>
+                . Anyone who knows the topic can read these alerts, so keep it private.
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -94,10 +98,10 @@ export function Setup() {
           ))}
         </Row>
         <Row label="Claude" ok={null}>
-          Planning sessions use the travel-hub MCP tools (live searches, date grids, saved trips). Registered with <Cmd>npm run th -- mcp-register</Cmd>.
+          Claude Code planning sessions use Travel Hub's tools for live searches, date comparisons and saved trips. If they can't see them, run <Cmd>npm run th -- mcp-register</Cmd>
         </Row>
         <Row label="Data" ok={null}>
-          <span className="break-all">{data.data_dir}</span>
+          Saved on this Mac in <span className="break-all">{data.data_dir}</span>
           {data.last_check_at && <div className="text-faint">Last price saved {moment(data.last_check_at)}</div>}
         </Row>
       </Card>

@@ -459,7 +459,7 @@ export const TOOLS: Tool[] = [
     description: `Create a trip, or update one (pass trip). Saving creates or updates its watches, which run on a schedule; call check_now to price it right away.
 spec: { travelers, currency?, legs: [{ id, label, from: [airports], to: [airports], dates: { from, to }, max_stops? }],
   stays: [{ id, label, query, after_leg, before_leg, min_nights?, max_nights?, min_rating?, min_stars?, shortlist?: [hotel keys], ground: { AIRPORT: cents for the party each way between that airport and the stay }, ground_note? }],
-  home_ground?: { AIRPORT: { cents, note } }, bag_fees?: { AIRLINE: cents per traveler per flight }, bag_note?, alerts?: { min_drop_cents, min_drop_pct }, intervals?: { flights, stays } (minutes) }.
+  home_ground?: { AIRPORT: { cents, note } }, bag_fees?: { AIRLINE: cents per traveler per flight }, bag_note?, gap_notes?: { LEG_ID: why nothing is priced between that leg and the next, e.g. "staying with family" }, alerts?: { min_drop_cents, min_drop_pct }, intervals?: { flights, stays } (minutes) }.
 Legs are one-way and in order; a stay sits between two consecutive legs. Pass the whole spec when changing it.`,
     inputSchema: {
       type: "object",

@@ -43,6 +43,8 @@ export interface TripSpec {
   /** Per airline code: cents per traveler per flight for what the fare leaves out (e.g. a carry-on). */
   bag_fees?: Record<string, number>;
   bag_note?: string;
+  /** Per leg id: why nothing is priced between that leg and the next (e.g. "staying with family"). */
+  gap_notes?: Record<string, string>;
   alerts?: { min_drop_cents?: number; min_drop_pct?: number };
   /** Check intervals in minutes. */
   intervals?: { flights?: number; stays?: number };
@@ -151,6 +153,7 @@ export function validateSpec(input: unknown): TripSpec {
     home_ground,
     bag_fees,
     bag_note: s.bag_note,
+    gap_notes: s.gap_notes && typeof s.gap_notes === "object" ? Object.fromEntries(Object.entries(s.gap_notes).filter(([, v]) => typeof v === "string")) : undefined,
     alerts: s.alerts,
     intervals: { flights: s.intervals?.flights ?? 360, stays: s.intervals?.stays ?? 720 },
   };

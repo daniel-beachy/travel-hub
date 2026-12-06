@@ -24,21 +24,24 @@ export function Watches() {
           <ul className="divide-y divide-line-soft">
             {data.watches.map((w) => (
               <li key={w.id}>
-                <Link to={`/watches/${w.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 hover:bg-raised">
-                  <div className="min-w-0">
-                    <div className="truncate text-[13.5px] font-medium">{w.label}</div>
+                <Link to={`/watches/${w.id}`} className="flex items-start gap-4 px-4 py-3 hover:bg-raised">
+                  <div className="min-w-0 flex-1">
+                    <div className="line-clamp-2 text-[13.5px] font-medium">{w.label}</div>
                     <div className="text-[12px] text-muted">
                       {KIND[w.kind] ?? w.kind} · {w.series_count} prices tracked · {every(w.interval_minutes)} · checked {ago(w.last_checked_at)}
                       {!w.active && <span className="chip ml-2">paused</span>}
                     </div>
-                    {w.last_error && <div className="truncate text-[12px] text-alert">Last check failed: {w.last_error}</div>}
+                    {w.cheapest?.label && (
+                      <div className="mt-0.5 line-clamp-2 text-[12px] text-muted">
+                        {w.kind === "stay" ? "Cheapest stay of every hotel seen: " : "Cheapest: "}
+                        {w.cheapest.label}
+                      </div>
+                    )}
+                    {w.last_error && <div className="line-clamp-2 text-[12px] text-alert">Last check failed: {w.last_error}</div>}
                   </div>
-                  <div className="text-right">
+                  <div className="shrink-0 text-right">
                     <div className="num text-[15px] font-semibold">{money(w.cheapest?.price_cents)}</div>
-                    <div className="text-[11.5px] text-muted">
-                      {w.cheapest?.label ? <span className="hidden sm:inline">{w.cheapest.label} · </span> : null}
-                      {w.target_cents ? `target ${money(w.target_cents)}` : "cheapest now"}
-                    </div>
+                    <div className="text-[11.5px] text-muted">{w.target_cents ? `target ${money(w.target_cents)}` : w.kind === "stay" ? "whole stay" : "for all travelers"}</div>
                   </div>
                 </Link>
               </li>

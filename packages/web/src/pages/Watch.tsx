@@ -22,7 +22,7 @@ export function WatchPage() {
 
   const history = useGet<{ history: { observed_at: string; price_cents: number | null }[] }>(selected ? `/api/watches/${id}/history?series=${encodeURIComponent(selected)}` : null);
 
-  if (error) return <ErrorNote error={error} />;
+  if (error) return <ErrorNote error={error} back={{ to: "/watches", label: "Back to watches" }} />;
   if (isLoading || !data) return <Loading />;
   const { watch } = data;
   const isStay = watch.kind === "stay";
@@ -48,8 +48,8 @@ export function WatchPage() {
         title={watch.label}
         sub={
           <>
-            <Link className="text-accent hover:underline" to="/watches">
-              Watches
+            <Link className="tap text-accent hover:underline" to="/watches">
+              ← All watches
             </Link>{" "}
             · checked {ago(watch.last_checked_at)} · {watch.active ? `next ${ago(watch.next_check_at)}` : "paused"}
           </>
@@ -65,41 +65,52 @@ export function WatchPage() {
         </Card>
 
         <Card
-          title={isStay ? (allHotels ? "Every hotel seen" : "Shortlisted hotels") : "Every route and day"}
+          title={isStay ? "Hotel and dates, cheapest first" : "Every route and day, cheapest first"}
           action={
             isStay ? (
-              <button type="button" className="btn" onClick={() => setAllHotels((a) => !a)}>
-                {allHotels ? "Shortlist only" : `All ${data.series.length}`}
-              </button>
+              <fieldset className="inline-flex overflow-hidden rounded-md border border-line" aria-label="Which hotels">
+                {[false, true].map((all) => (
+                  <button
+                    key={String(all)}
+                    type="button"
+                    aria-pressed={allHotels === all}
+                    className={`px-2.5 py-1 text-[12px] max-sm:py-2.5 ${allHotels === all ? "bg-accent-wash font-medium text-accent" : "text-muted hover:text-ink"}`}
+                    onClick={() => setAllHotels(all)}
+                  >
+                    {all ? `All ${data.series.length}` : `Shortlist ${data.series.filter((s) => s.shortlisted).length}`}
+                  </button>
+                ))}
+              </fieldset>
             ) : undefined
           }
         >
+          {isStay && <p className="px-4 pt-1 text-[12px] text-muted">Prices are for the whole stay (Google's nightly price × nights, before taxes).</p>}
           {rows.length === 0 ? (
             <Empty>No prices yet.</Empty>
           ) : (
-            <div className="overflow-x-auto px-4 pt-2 pb-3">
-              <table className="w-full min-w-[480px] text-[13px]">
+            <div className="max-h-[70vh] overflow-auto px-4 pt-2 pb-3">
+              <table className="w-full text-[13px]">
                 <thead>
                   <tr className="text-left text-[11.5px] text-muted">
                     <th className="py-1.5 pr-3 font-medium">{isStay ? "Hotel and dates" : "Route and day"}</th>
                     <th className="py-1.5 pr-3 text-right font-medium">Now</th>
                     <th className="py-1.5 pr-3 text-right font-medium">Low</th>
-                    <th className="py-1.5 pr-3 text-right font-medium">High</th>
-                    <th className="py-1.5 text-right font-medium">Checks</th>
+                    <th className="py-1.5 pr-3 text-right font-medium max-sm:hidden">High</th>
+                    <th className="py-1.5 text-right font-medium max-sm:hidden">Checks</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((s) => (
                     <tr key={s.series} className={`cursor-pointer border-t border-line-soft hover:bg-raised ${s.series === current ? "bg-accent-wash" : ""}`} onClick={() => setSelected(s.series)}>
-                      <td className="max-w-[340px] truncate py-1.5 pr-3">
-                        <button type="button" className="text-left" onClick={() => setSelected(s.series)}>
-                          {s.label ?? s.series}
+                      <td className="py-1.5 pr-3">
+                        <button type="button" className="block w-full py-1 text-left" onClick={() => setSelected(s.series)} title={s.label ?? s.series}>
+                          <SeriesLabel label={s.label ?? s.series} />
                         </button>
                       </td>
                       <td className="num py-1.5 pr-3 text-right">{money(s.last_price_cents)}</td>
                       <td className="num py-1.5 pr-3 text-right text-good">{money(s.low_cents)}</td>
-                      <td className="num py-1.5 pr-3 text-right text-muted">{money(s.high_cents)}</td>
-                      <td className="num py-1.5 text-right text-muted">{s.observations}</td>
+                      <td className="num py-1.5 pr-3 text-right text-muted max-sm:hidden">{money(s.high_cents)}</td>
+                      <td className="num py-1.5 text-right text-muted max-sm:hidden">{s.observations}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -136,6 +147,18 @@ export function WatchPage() {
           </div>
         </Card>
       </div>
+    </>
+  );
+}
+
+/** "Long hotel name, Sat Mar 6 (5 nights)": the name may wrap or clip; the dates always show. */
+function SeriesLabel({ label }: { label: string }) {
+  const m = /^(.*), ([A-Z][a-z]{2} [A-Z][a-z]{2} \d+.*)$/.exec(label);
+  if (!m) return <span className="line-clamp-2">{label}</span>;
+  return (
+    <>
+      <span className="line-clamp-2">{m[1]}</span>
+      <span className="text-[11.5px] text-muted">{m[2]}</span>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { NavLink } from "react-router";
+import { Link, NavLink } from "react-router";
 import type { Alert } from "../api.ts";
 import { useGet } from "../lib/hooks.ts";
 import { BellIcon, EyeIcon, GearIcon, MoonIcon, SunIcon, TripIcon } from "./icons.tsx";
@@ -65,7 +65,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <header className="flex items-center justify-between border-b border-line bg-panel px-4 py-2.5 md:hidden">
         <div className="font-serif text-[17px] tracking-tight">Travel Hub</div>
-        <button type="button" onClick={toggleTheme} className="-mr-1.5 rounded-md p-1.5 text-muted" aria-label="Switch theme">
+        <button type="button" onClick={toggleTheme} className="-mr-2.5 rounded-md p-3 text-muted" aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
           {theme === "dark" ? <SunIcon /> : <MoonIcon />}
         </button>
       </header>
@@ -91,6 +91,7 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 export function PageHeader({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
+  useTitle(title);
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
       <div className="min-w-0">
@@ -120,12 +121,31 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="px-4 py-8 text-center text-[13px] text-muted">{children}</p>;
 }
 
-export function ErrorNote({ error }: { error: unknown }) {
+export function useTitle(title: string) {
+  useEffect(() => {
+    document.title = title === "Travel Hub" ? title : `${title} · Travel Hub`;
+  }, [title]);
+}
+
+/** An error in place of a page. A 404 from the API gets a plain explanation and a way back. */
+export function ErrorNote({ error, back }: { error: unknown; back?: { to: string; label: string } }) {
+  const missing = error instanceof Error && "status" in error && error.status === 404;
+  useTitle(missing ? "Not found" : "Error");
   return (
-    <p role="alert" className="rounded-md border border-alert bg-alert-wash px-3 py-2 text-[13px]">
-      {error instanceof Error ? error.message : "Something went wrong."}
-    </p>
+    <div role="alert" className="card px-4 py-6 text-center">
+      <p className="text-[14px] font-medium">{missing ? "This doesn't exist, or it was removed." : "Something went wrong."}</p>
+      {!missing && <p className="mt-1 text-[13px] text-muted">{error instanceof Error ? error.message : String(error)}</p>}
+      {back && (
+        <Link to={back.to} className="btn mt-4">
+          {back.label}
+        </Link>
+      )}
+    </div>
   );
+}
+
+export function NotFound() {
+  return <ErrorNote error={Object.assign(new Error("Not found"), { status: 404 })} back={{ to: "/", label: "Back to trips" }} />;
 }
 
 export function Loading() {

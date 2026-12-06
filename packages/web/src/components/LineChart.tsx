@@ -3,7 +3,7 @@ import { moment, money, moneyCompact } from "../lib/format.ts";
 /** A small price-over-time line. The lowest point is marked. */
 export function LineChart({ points, height = 180 }: { points: { observed_at: string; price_cents: number | null }[]; height?: number }) {
   const pts = points.filter((p): p is { observed_at: string; price_cents: number } => p.price_cents !== null);
-  if (pts.length < 2) return <p className="py-8 text-center text-[13px] text-muted">{pts.length === 1 ? `One price so far: ${money(pts[0]!.price_cents)}. The line starts after the next check.` : "No prices yet."}</p>;
+  if (pts.length < 2) return <p className="py-3 text-center text-[13px] text-muted">{pts.length === 1 ? `One price so far: ${money(pts[0]!.price_cents)}. The line starts after the next check.` : "No prices yet."}</p>;
   const W = 640;
   const H = height;
   const pad = { l: 48, r: 12, t: 12, b: 24 };

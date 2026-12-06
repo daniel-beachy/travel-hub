@@ -185,6 +185,14 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
     if (!inputs.stays.get(stay.id)?.size) notes.push(`No hotel prices yet for ${stay.label}; whole-trip totals need them.`);
     else if (stay.shortlist?.length && !opts.hotel) notes.push(`${stay.label}: priced at the cheapest of ${stay.shortlist.length} shortlisted hotels.`);
   }
+  for (let i = 0; i + 1 < legs.length; i++) {
+    const a = legs[i]!;
+    const b = legs[i + 1]!;
+    if (!stayAfter.has(a.id) && b.dates.to > a.dates.from) {
+      const why = spec.gap_notes?.[a.id];
+      notes.push(why ? `No lodging between the “${a.label}” and “${b.label}” flights: ${why}.` : `Nights between the “${a.label}” and “${b.label}” flights aren't priced.`);
+    }
+  }
   if (Object.keys(spec.bag_fees ?? {}).length === 0) notes.push("No bag fees set: totals assume every fare includes your bags.");
   return {
     options: results.slice(0, opts.limit ?? 10),
