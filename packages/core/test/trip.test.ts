@@ -1,7 +1,7 @@
 import { listAlerts, migrate, type Notifier } from "@travel-hub/watch";
 import { describe, expect, it } from "vitest";
 import { memDb } from "../../watch/test/memdb.ts";
-import { ALL_MIGRATIONS, checkAndNotify, cleanName, type Deps, getTrip, loadRankInputs, rankTrip, saveTrip, stayPairs, validateSpec } from "../src/index.ts";
+import { ALL_MIGRATIONS, checkAndNotify, cleanName, type Deps, getTrip, layoverOk, layovers, legLayoverLimit, loadRankInputs, pickWithin, rankTrip, saveTrip, stayPairs, validateSpec } from "../src/index.ts";
 import { fakeTools } from "./fakeTools.ts";
 
 // A synthetic three-leg trip: home → beach (window), a beach stay, beach → wedding, wedding → home.
@@ -192,5 +192,39 @@ describe("stay names", () => {
     expect(cleanName("$95/night Beach Condo")).toBe("Beach Condo");
     expect(cleanName("Nice Resort")).toBe("Nice Resort");
     expect(cleanName("1 Night Wonder")).toBe("1 Night Wonder");
+  });
+});
+
+describe("layover limit", () => {
+  const seg = (from: string, to: string, depart: string, arrive: string) => ({ from, to, depart, arrive, airline: "XA", airline_name: "Airline", flight: "XA1" });
+  const option = (price: number, segments: ReturnType<typeof seg>[]) => ({
+    price_cents: price,
+    currency: "USD",
+    stops: segments.length - 1,
+    duration_minutes: 600,
+    airlines: ["XA"],
+    segments,
+    depart: segments[0]!.depart,
+    arrive: segments.at(-1)!.arrive,
+    booking_url: null,
+  });
+  // A cheap fare with a 15h 48m overnight connection, and a dearer one with a 2h connection.
+  const long = option(50000, [seg("HMA", "MID", "2030-03-02T08:00:00", "2030-03-02T10:12:00"), seg("MID", "BCH", "2030-03-03T02:00:00", "2030-03-03T06:00:00")]);
+  const short = option(62000, [seg("HMA", "MID", "2030-03-02T08:00:00", "2030-03-02T10:00:00"), seg("MID", "BCH", "2030-03-02T12:00:00", "2030-03-02T16:00:00")]);
+
+  it("measures each connection and keeps fares within the limit", () => {
+    expect(layovers(long)).toEqual([15 * 60 + 48]);
+    expect(layoverOk(long, 8)).toBe(false);
+    expect(layoverOk(long, null)).toBe(true);
+    expect(pickWithin([long, short], 8).best).toBe(short);
+    expect(pickWithin([long, short], 16).best).toBe(long);
+  });
+
+  it("defaults to 8 hours, with trip and leg overrides", () => {
+    const s = validateSpec({ ...spec, max_layover_hours: 12, legs: spec.legs.map((l, i) => (i === 0 ? { ...l, max_layover_hours: null } : l)) });
+    expect(legLayoverLimit(validateSpec(spec), validateSpec(spec).legs[0]!)).toBe(8);
+    expect(legLayoverLimit(s, s.legs[0]!)).toBe(null);
+    expect(legLayoverLimit(s, s.legs[1]!)).toBe(12);
+    expect(() => validateSpec({ ...spec, max_layover_hours: 0 })).toThrow(/1 to 48/);
   });
 });

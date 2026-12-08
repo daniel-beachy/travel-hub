@@ -1,7 +1,7 @@
 import { first, InvalidInput, NotFound, retireWatches, type SqlDriver, upsertWatch, type Watch } from "@travel-hub/watch";
 import { addDays, dateRange, daysBetween, isDate } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
-import type { FlightWatchParams, MaxStops } from "./providers/flights.ts";
+import { DEFAULT_MAX_LAYOVER_HOURS, type FlightWatchParams, type MaxStops } from "./providers/flights.ts";
 import type { StayWatchParams } from "./providers/stays.ts";
 
 export interface LegSpec {
@@ -12,6 +12,8 @@ export interface LegSpec {
   /** Inclusive departure-date window. */
   dates: { from: string; to: string };
   max_stops?: MaxStops;
+  /** Longest layover allowed on this leg, in hours; overrides the trip's. null: no limit. */
+  max_layover_hours?: number | null;
 }
 
 /** What a hotel's rate includes. Set during planning research; Google's data doesn't say. */
@@ -61,6 +63,8 @@ export interface TripSpec {
   /** Per airline code: cents per traveler per flight for what the fare leaves out (e.g. a carry-on). */
   bag_fees?: Record<string, number>;
   bag_note?: string;
+  /** Longest layover allowed on any leg, in hours (default 8). null: no limit. */
+  max_layover_hours?: number | null;
   /** Per leg id: why nothing is priced between that leg and the next (e.g. "staying with family"). */
   gap_notes?: Record<string, string>;
   /** Per leg id: the place name for the nights after that leg when there's no stay (e.g. "Porto"). */
@@ -101,6 +105,19 @@ function cents(v: unknown, what: string): number {
   return v;
 }
 
+function layoverHours(v: unknown, what: string): number | null {
+  if (v === null) return null;
+  if (typeof v !== "number" || !(v >= 1 && v <= 48)) fail(`${what} must be hours from 1 to 48, or null for no limit`);
+  return v;
+}
+
+/** The layover limit for one leg: the leg's, else the trip's, else 8 hours. */
+export function legLayoverLimit(spec: TripSpec, leg: LegSpec): number | null {
+  if (leg.max_layover_hours !== undefined) return leg.max_layover_hours;
+  if (spec.max_layover_hours !== undefined) return spec.max_layover_hours;
+  return DEFAULT_MAX_LAYOVER_HOURS;
+}
+
 /** Check a spec and fill defaults. Throws InvalidInput with a message Claude can act on. */
 export function validateSpec(input: unknown): TripSpec {
   const s = input as TripSpec;
@@ -120,7 +137,8 @@ export function validateSpec(input: unknown): TripSpec {
     if (daysBetween(l.dates.from, l.dates.to) > 13) fail(`legs[${i}].dates spans more than two weeks; use flight_dates to explore wide windows`);
     if (l.max_stops !== undefined && !STOPS.includes(l.max_stops)) fail(`legs[${i}].max_stops must be one of ${STOPS.join(", ")}`);
     if (i > 0 && l.dates.to < s.legs[i - 1]!.dates.from) fail(`legs[${i}] ends before the previous leg starts`);
-    return { id: l.id, label: l.label?.trim() || l.id, from, to, dates: { from: l.dates.from, to: l.dates.to }, max_stops: l.max_stops ?? "ANY" };
+    if (l.max_layover_hours !== undefined) layoverHours(l.max_layover_hours, `legs[${i}].max_layover_hours`);
+    return { id: l.id, label: l.label?.trim() || l.id, from, to, dates: { from: l.dates.from, to: l.dates.to }, max_stops: l.max_stops ?? "ANY", max_layover_hours: l.max_layover_hours };
   });
   const order = legs.map((l) => l.id);
   const stayIds = new Set<string>();
@@ -189,6 +207,7 @@ export function validateSpec(input: unknown): TripSpec {
     home_ground,
     bag_fees,
     bag_note: s.bag_note,
+    max_layover_hours: s.max_layover_hours === undefined ? undefined : layoverHours(s.max_layover_hours, "max_layover_hours"),
     gap_notes: s.gap_notes && typeof s.gap_notes === "object" ? Object.fromEntries(Object.entries(s.gap_notes).filter(([, v]) => typeof v === "string")) : undefined,
     gap_places: s.gap_places && typeof s.gap_places === "object" ? Object.fromEntries(Object.entries(s.gap_places).filter(([, v]) => typeof v === "string")) : undefined,
     alerts: s.alerts,
@@ -245,6 +264,7 @@ export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date): Pro
       dates: dateRange(leg.dates.from, leg.dates.to),
       passengers: spec.travelers,
       max_stops: leg.max_stops,
+      max_layover_hours: legLayoverLimit(spec, leg),
       currency: spec.currency,
     };
     watches.push(

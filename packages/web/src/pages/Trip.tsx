@@ -162,6 +162,11 @@ export function Trip() {
                 <li key={n}>{n}</li>
               ))}
               {trip.spec.bag_note && <li>{trip.spec.bag_note}</li>}
+              <li>
+                {trip.spec.max_layover_hours === null
+                  ? "No layover limit on flights."
+                  : `Fares with a layover over ${trip.spec.max_layover_hours ?? 8} hours are left out${trip.spec.legs.some((l) => l.max_layover_hours !== undefined) ? " (some legs set their own limit)" : ""}.`}
+              </li>
             </ul>
           )}
         </Card>
@@ -189,6 +194,12 @@ export function Trip() {
       </div>
     </>
   );
+}
+
+/** Minutes waiting at the connection after segment i (local times at the same airport). */
+function layoverMinutes(o: RankedTrip["legs"][number]["option"], i: number): number {
+  const t = (x: string) => Date.parse(`${x.slice(0, 16)}Z`);
+  return Math.round((t(o.segments[i + 1]!.depart) - t(o.segments[i]!.arrive)) / 60_000);
 }
 
 /** Calendar days between two local date-times ("+1" for an overnight flight). */
@@ -290,7 +301,7 @@ function RankedRow({ r, origins, rank, spec, sort }: { r: RankedTrip; origins: s
                     {clock(l.option.depart)} – {clock(l.option.arrive)}
                     {dayDiff(l.option.depart, l.option.arrive) > 0 && <sup className="ml-0.5 text-[10px]">+{dayDiff(l.option.depart, l.option.arrive)}</sup>} · {duration(l.option.duration_minutes)} ·{" "}
                     {stopsLabel(l.option.stops)}
-                    {l.option.stops > 0 && ` (${l.option.segments.slice(0, -1).map((s) => s.to).join(", ")})`} · {[...new Set(l.option.segments.map((s) => s.airline_name))].join(", ")}
+                    {l.option.stops > 0 && ` (${l.option.segments.slice(0, -1).map((s, i) => `${s.to} ${duration(layoverMinutes(l.option, i))}`).join(", ")})`} · {[...new Set(l.option.segments.map((s) => s.airline_name))].join(", ")}
                   </span>
                 </div>
                 <div className="num text-right text-[13px]">

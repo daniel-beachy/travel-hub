@@ -13,7 +13,7 @@ import { type CheckRun, checkAndNotify } from "../check.ts";
 import { isDate, shortDate } from "../dates.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
 import { tripOverview } from "../overview.ts";
-import { type FlightOption, flightDates, type MaxStops, searchFlights } from "../providers/flights.ts";
+import { DEFAULT_MAX_LAYOVER_HOURS, type FlightOption, flightDates, layoverOk, layovers, type MaxStops, searchFlights } from "../providers/flights.ts";
 import { type StayOption, searchStays, stayDetails } from "../providers/stays.ts";
 import type { RankedTrip, RankOptions } from "../ranking.ts";
 import { getTrip, listTrips, MEALS, type Meals, saveTrip, type TripStatus, tripOwner } from "../trips.ts";
@@ -106,6 +106,7 @@ function brief(o: FlightOption, passengers: number) {
     depart: o.depart,
     arrive: o.arrive,
     duration_minutes: o.duration_minutes,
+    layover_minutes: layovers(o),
     flights: o.segments.map((s) => `${s.flight} ${s.from}→${s.to} ${s.depart.slice(11, 16)}–${s.arrive.slice(11, 16)}${s.arrive.slice(0, 10) !== s.depart.slice(0, 10) ? " (+1)" : ""}`),
     booking_url: o.booking_url,
   };
@@ -184,7 +185,8 @@ export const TOOLS: Tool[] = [
   {
     name: "search_flights",
     description:
-      "Live Google Flights search for one-way fares on one date. Accepts several origins and destinations (searched pair by pair, up to 6 pairs). Prices are the total for all passengers, cheapest first.",
+      "Live Google Flights search for one-way fares on one date. Accepts several origins and destinations (searched pair by pair, up to 6 pairs). Prices are the total for all passengers, cheapest first. " +
+      `Fares with a layover over ${DEFAULT_MAX_LAYOVER_HOURS} hours are left out unless max_layover_hours says otherwise.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -196,6 +198,7 @@ export const TOOLS: Tool[] = [
         airlines: { type: "array", items: { type: "string" }, description: "Only these airline codes" },
         depart_window: { type: "string", description: 'Departure hours, e.g. "6-20"' },
         limit: { type: "integer", description: "Options per route (default 5)" },
+        max_layover_hours: { type: ["number", "null"], description: `Skip fares with a longer layover (default ${DEFAULT_MAX_LAYOVER_HOURS}); null for no limit` },
       },
       required: ["from", "to", "date"],
     },
@@ -207,14 +210,16 @@ export const TOOLS: Tool[] = [
       const d = date(args, "date", true);
       const passengers = int(args, "passengers", 2, 1, 9);
       const limit = int(args, "limit", 5, 1, 15);
+      const maxLayover = args.max_layover_hours === null ? null : args.max_layover_hours === undefined ? DEFAULT_MAX_LAYOVER_HOURS : Number(args.max_layover_hours);
       const pairs = from.flatMap((f) => to.filter((t) => t !== f).map((t) => [f, t] as const));
       if (pairs.length > 6) throw new InvalidInput("Up to 6 origin × destination pairs per call");
       const routes = [];
       for (const [i, [f, t]] of pairs.entries()) {
         if (i > 0) await deps.sleep(700);
         try {
-          const options = await searchFlights(deps, { from: f, to: t, date: d, passengers, max_stops: stops(args), airlines: list(args, "airlines"), depart_window: str(args, "depart_window") });
-          routes.push({ route: `${f}→${t}`, date: d, options_found: options.length, options: options.slice(0, limit).map((o) => brief(o, passengers)) });
+          const all = await searchFlights(deps, { from: f, to: t, date: d, passengers, max_stops: stops(args), airlines: list(args, "airlines"), depart_window: str(args, "depart_window") });
+          const options = all.filter((o) => layoverOk(o, maxLayover));
+          routes.push({ route: `${f}→${t}`, date: d, options_found: options.length, skipped_for_layovers: all.length - options.length, options: options.slice(0, limit).map((o) => brief(o, passengers)) });
         } catch (err) {
           routes.push({ route: `${f}→${t}`, date: d, error: err instanceof Error ? err.message : String(err) });
         }
@@ -475,11 +480,12 @@ export const TOOLS: Tool[] = [
   {
     name: "save_trip",
     description: `Create a trip, or update one (pass trip). Saving creates or updates its watches, which run on a schedule; call check_now to price it right away.
-spec: { travelers, currency?, legs: [{ id, label, from: [airports], to: [airports], dates: { from, to }, max_stops? }],
+spec: { travelers, currency?, legs: [{ id, label, from: [airports], to: [airports], dates: { from, to }, max_stops?, max_layover_hours? }],
   stays: [{ id, label, query, after_leg, before_leg, min_nights?, max_nights?, min_rating?, min_stars?, shortlist?: [hotel keys],
     ground: { AIRPORT: cents for the party each way between that airport and the stay }, ground_notes?: { AIRPORT: how, e.g. "train + taxi, about 1 hour" }, ground_note?,
     tax_pct?: taxes and fees as % of the hotel price, tax_note?, food_per_day_cents?: food for the party per day where meals aren't included (breakfast-only counts 75%),
     hotels?: { HOTEL_KEY: { meals: "all_inclusive" | "breakfast" | "none", note? } } (or use set_hotel_info) }],
+  max_layover_hours?: longest layover on any leg in hours (default 8; null for none; legs can override with their own max_layover_hours),
   home_ground?: { AIRPORT: { cents, note } }, bag_fees?: { AIRLINE: cents per traveler per flight }, bag_note?,
   gap_notes?: { LEG_ID: why nothing is priced between that leg and the next, e.g. "staying with family" }, gap_places?: { LEG_ID: place name for those nights, e.g. "Porto" },
   alerts?: { min_drop_cents, min_drop_pct }, intervals?: { flights, stays } (minutes) }.

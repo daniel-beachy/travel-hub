@@ -367,26 +367,26 @@ func drawIcon(_ size: CGFloat) {
     ending: NSColor(srgbRed: 0x1c / 255, green: 0x20 / 255, blue: 0x27 / 255, alpha: 1))!
     .draw(in: shape, angle: 90)
 
-  // A flight arc from a departure dot to an arrival dot: going somewhere.
+  // A plane seen from above, flying up and to the right (Dan picked this, 2026-12-08).
   let accent = NSColor(srgbRed: 0x3b / 255, green: 0xa7 / 255, blue: 0xd9 / 255, alpha: 1)
   let w = body.width
-  let start = NSPoint(x: body.minX + w * 0.2, y: body.minY + w * 0.3)
-  let end = NSPoint(x: body.minX + w * 0.8, y: body.minY + w * 0.3)
-  let arc = NSBezierPath()
-  arc.move(to: start)
-  arc.curve(to: end, controlPoint1: NSPoint(x: body.minX + w * 0.3, y: body.minY + w * 0.82), controlPoint2: NSPoint(x: body.minX + w * 0.7, y: body.minY + w * 0.82))
-  arc.lineWidth = w * 0.045
-  arc.lineCapStyle = .round
-  arc.setLineDash([w * 0.06, w * 0.05], count: 2, phase: 0)
-  accent.withAlphaComponent(0.55).setStroke()
-  arc.stroke()
-  let dot = w * 0.11
-  NSColor(srgbRed: 0x99 / 255, green: 0xa0 / 255, blue: 0xac / 255, alpha: 0.7).setFill()
-  NSBezierPath(ovalIn: NSRect(x: start.x - dot / 2, y: start.y - dot / 2, width: dot, height: dot)).fill()
+  // Drawn on a 100-unit grid with y down, centered on (50, 50).
+  func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x - 50, y: 50 - y) }
+  let plane = NSBezierPath()
+  plane.move(to: p(50, 10))
+  plane.curve(to: p(56, 22), controlPoint1: p(54, 10), controlPoint2: p(56, 15))
+  for (x, y) in [(56, 40), (88, 58), (88, 66), (56, 56), (56, 76), (66, 84), (66, 90), (50, 86), (34, 90), (34, 84), (44, 76), (44, 56), (12, 66), (12, 58), (44, 40), (44, 22)] as [(CGFloat, CGFloat)] {
+    plane.line(to: p(x, y))
+  }
+  plane.curve(to: p(50, 10), controlPoint1: p(44, 15), controlPoint2: p(46, 10))
+  plane.close()
+  let t = NSAffineTransform()
+  t.translateX(by: body.midX, yBy: body.midY)
+  t.scale(by: w / 100 * 0.72)
+  t.rotate(byDegrees: -45)
+  plane.transform(using: t as AffineTransform)
   accent.setFill()
-  NSBezierPath(ovalIn: NSRect(x: end.x - dot * 0.7, y: end.y - dot * 0.7, width: dot * 1.4, height: dot * 1.4)).fill()
-  NSColor(srgbRed: 0x99 / 255, green: 0xa0 / 255, blue: 0xac / 255, alpha: 0.5).setFill()
-  NSBezierPath(roundedRect: NSRect(x: body.minX + w * 0.14, y: body.minY + w * 0.2, width: w * 0.72, height: w * 0.022), xRadius: w * 0.011, yRadius: w * 0.011).fill()
+  plane.fill()
 }
 
 func makeIcon(_ dir: String) -> Int32 {

@@ -1,9 +1,9 @@
 import { listSeries, listWatches, type SeriesRow, type SqlDriver, type Watch } from "@travel-hub/watch";
 import { daysBetween } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
-import { type FlightDetail, type FlightOption, parseFlightSeries } from "./providers/flights.ts";
+import { type FlightDetail, type FlightOption, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
-import { type LegSpec, type Meals, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
+import { type LegSpec, legLayoverLimit, type Meals, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
 
 /** The cheapest current fare for one leg's route on one day. */
 export interface LegFare {
@@ -304,6 +304,11 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
   };
 }
 
+/** Every option a flight observation kept. */
+export function storedOptions(d: FlightDetail): FlightOption[] {
+  return [d.best, ...(d.others ?? []), ...(d.best_nonstop ? [d.best_nonstop] : [])];
+}
+
 /** Gather the latest prices for a trip's watches into ranking inputs. */
 export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInputs> {
   const watches = await listWatches(db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) });
@@ -324,11 +329,13 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
         const d = r.last_detail as FlightDetail | null;
         if (!s || !leg.from.includes(s.from) || !leg.to.includes(s.to) || s.date < leg.dates.from || s.date > leg.dates.to) continue;
         seen.add(r.series);
-        if (r.last_price_cents === null || !d?.best) {
+        // Older checks stored fares before the layover limit existed: re-pick within it.
+        const picked = d?.best ? pickWithin(storedOptions(d), legLayoverLimit(trip.spec, leg)) : null;
+        if (r.last_price_cents === null || !picked?.best) {
           missing.push(r.series);
           continue;
         }
-        fares.push({ series: r.series, ...s, option: d.best, best_nonstop: d.best_nonstop ?? (d.best.stops === 0 ? d.best : null), observed_at: r.last_seen_at });
+        fares.push({ series: r.series, ...s, option: picked.best, best_nonstop: picked.best_nonstop, observed_at: r.last_seen_at });
       }
       const params = w.params as { from: string[]; to: string[]; dates: string[] };
       for (const date of params.dates ?? [])

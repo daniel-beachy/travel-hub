@@ -42,6 +42,30 @@ export interface FlightSearch {
 
 const AIRPORT = /^[A-Z]{3}$/;
 
+/** Default longest layover a fare may have (Dan, 2026-12-07: nothing over 8 hours). */
+export const DEFAULT_MAX_LAYOVER_HOURS = 8;
+
+const minutesAt = (local: string) => Date.parse(`${local.slice(0, 16)}Z`) / 60_000;
+
+/** Each connection's wait in minutes (both times are local to the connecting airport). */
+export function layovers(o: Pick<FlightOption, "segments">): number[] {
+  const out: number[] = [];
+  for (let i = 1; i < o.segments.length; i++) out.push(Math.round(minutesAt(o.segments[i]!.depart) - minutesAt(o.segments[i - 1]!.arrive)));
+  return out;
+}
+
+/** Does every layover fit the limit? null means no limit. */
+export function layoverOk(o: Pick<FlightOption, "segments">, maxHours: number | null | undefined): boolean {
+  if (maxHours === null || maxHours === undefined) return true;
+  return layovers(o).every((m) => m <= maxHours * 60);
+}
+
+/** The cheapest option, and cheapest nonstop, among those within the layover limit. */
+export function pickWithin(options: FlightOption[], maxHours: number | null | undefined): { best: FlightOption | null; best_nonstop: FlightOption | null } {
+  const ok = options.filter((o) => layoverOk(o, maxHours)).sort((a, b) => a.price_cents - b.price_cents || a.duration_minutes - b.duration_minutes);
+  return { best: ok[0] ?? null, best_nonstop: ok.find((o) => o.stops === 0) ?? null };
+}
+
 export function validateSearch(s: FlightSearch): void {
   if (!AIRPORT.test(s.from) || !AIRPORT.test(s.to)) throw new InvalidInput(`Airports must be 3-letter codes: ${s.from} → ${s.to}`);
   if (!isDate(s.date)) throw new InvalidInput(`Bad date ${s.date}`);
@@ -114,6 +138,8 @@ export interface FlightWatchParams {
   dates: string[];
   passengers: number;
   max_stops?: MaxStops;
+  /** Skip fares with a longer layover; null for no limit. Default DEFAULT_MAX_LAYOVER_HOURS. */
+  max_layover_hours?: number | null;
   currency?: string;
 }
 
@@ -150,7 +176,9 @@ export function flightProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Pro
           if (from === to) continue;
           if (calls++ > 0) await deps.sleep(1000);
           try {
-            const options = await searchFlights(deps, { from, to, date, passengers: p.passengers, max_stops: p.max_stops, currency: p.currency });
+            const all = await searchFlights(deps, { from, to, date, passengers: p.passengers, max_stops: p.max_stops, currency: p.currency });
+            const limit = p.max_layover_hours === undefined ? DEFAULT_MAX_LAYOVER_HOURS : p.max_layover_hours;
+            const options = all.filter((o) => layoverOk(o, limit));
             const best = options[0] ?? null;
             const nonstop = options.find((o) => o.stops === 0) ?? null;
             const detail: FlightDetail | null = best
