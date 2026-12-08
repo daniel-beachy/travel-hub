@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "travel-hub", "runtimeExecutable": "npm", "runtimeArgs": ["run", "th", "--", "serve"], "port": 5210 }
+    { "name": "travel-hub", "runtimeExecutable": "npm", "runtimeArgs": ["run", "th", "--", "serve"], "port": 5210 },
+    { "name": "travel-hub-alt", "runtimeExecutable": "npm", "runtimeArgs": ["run", "th", "--", "serve", "--port", "5211"], "port": 5211 }
   ]
 }

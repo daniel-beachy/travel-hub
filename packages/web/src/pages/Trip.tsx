@@ -1,22 +1,29 @@
 import type { FareCell, RankedTrip, TripOverview } from "@travel-hub/core";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { AlertList } from "../components/AlertList.tsx";
 import { CheckNowButton } from "../components/CheckNow.tsx";
 import { ExternalIcon } from "../components/icons.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
-import { ago, clock, day, dayShort, duration, money, stopsLabel, tripRange } from "../lib/format.ts";
+import { ago, clock, day, dayShort, daysIn, duration, money, plural, stopsLabel, tripRange } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
 
-const NIGHTS = [0, 5, 6, 7, 8] as const;
+type Overview = TripOverview;
+type Spec = Overview["trip"]["spec"];
+type Meals = RankedTrip["stays"][number]["meals"];
+
+const MEALS_LABEL: Record<Meals, string> = { all_inclusive: "All-inclusive", breakfast: "Breakfast included", none: "Room only", unknown: "Meals not checked" };
 
 export function Trip() {
   const { id = "" } = useParams();
   // Filters live in the URL so a reload or a shared link keeps them.
   const [params, setParams] = useSearchParams();
-  const minNights = Number(params.get("nights") ?? 0) || 0;
+  const leaveFrom = params.get("leave_from") ?? "";
+  const leaveTo = params.get("leave_to") ?? "";
+  const homeBy = params.get("home_by") ?? "";
   const from = params.get("from") ?? "";
   const nonstop = params.get("nonstop") === "1";
+  const sort = params.get("sort") === "total" ? "total" : "per_night";
   const setParam = (key: string, value: string) =>
     setParams(
       (p) => {
@@ -27,18 +34,29 @@ export function Trip() {
       { replace: true },
     );
   const q = new URLSearchParams({ limit: "12" });
-  if (minNights) q.set("min_nights", String(minNights));
-  if (from) q.set("from", from);
+  for (const [k, v] of [
+    ["leave_from", leaveFrom],
+    ["leave_to", leaveTo],
+    ["home_by", homeBy],
+    ["from", from],
+  ])
+    if (v) q.set(k!, v!);
   if (nonstop) q.set("nonstop", "1");
-  const { data, error, isLoading } = useGet<TripOverview>(`/api/trips/${encodeURIComponent(id)}?${q}`);
+  if (sort === "total") q.set("sort", "total");
+  const { data, error, isLoading } = useGet<Overview>(`/api/trips/${encodeURIComponent(id)}?${q}`);
 
   if (error) return <ErrorNote error={error} back={{ to: "/", label: "Back to trips" }} />;
   if (isLoading || !data) return <Loading />;
   const { trip, ranking, legs, stays, alerts } = data;
   const firstLeg = trip.spec.legs[0]!;
+  const lastLeg = trip.spec.legs.at(-1)!;
   const lastChecked = [...legs.map((l) => l.watch?.last_checked_at), ...stays.map((s) => s.watch?.last_checked_at)].filter(Boolean).sort().at(-1) ?? null;
   const errors = [...legs.map((l) => l.watch), ...stays.map((s) => s.watch)].filter((w) => w?.last_error);
   const options = groupByOrigin(ranking.options).slice(0, 5);
+  const leaveDays = daysIn(firstLeg.dates.from, firstLeg.dates.to);
+  // The last flight can land the day after it leaves.
+  const homeDays = daysIn(lastLeg.dates.from, addDay(lastLeg.dates.to));
+  const filtered = !!(leaveFrom || leaveTo || homeBy || from || nonstop);
 
   return (
     <>
@@ -46,7 +64,7 @@ export function Trip() {
         title={trip.name}
         sub={
           <>
-            {tripRange(firstLeg.dates.from, trip.spec.legs.at(-1)!.dates.to)} · {trip.spec.travelers} travelers · prices checked {ago(lastChecked)}
+            {tripRange(firstLeg.dates.from, lastLeg.dates.to)} · {trip.spec.travelers} travelers · prices checked {ago(lastChecked)}
             {trip.status !== "planning" && <span className="chip ml-2">{trip.status}</span>}
           </>
         }
@@ -60,44 +78,81 @@ export function Trip() {
         </p>
       )}
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2 text-[13px] text-muted">
-          <span>Stay</span>
-          <select className="field" value={minNights} onChange={(e) => setParam("nights", e.target.value === "0" ? "" : e.target.value)}>
-            {NIGHTS.map((n) => (
-              <option key={n} value={n}>
-                {n ? `${n}+ nights` : "Any length"}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-[13px] text-muted">
-          <span>From</span>
-          <select className="field" value={from} onChange={(e) => setParam("from", e.target.value)}>
-            <option value="">{firstLeg.from.join(" or ")}</option>
-            {firstLeg.from.length > 1 &&
-              firstLeg.from.map((a) => (
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {leaveDays.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+            <span>Leave between</span>
+            <DaySelect label="Leave on or after" days={leaveDays} value={leaveFrom} onChange={(v) => setParam("leave_from", v)} any="Earliest day" />
+            <span>and</span>
+            <DaySelect label="Leave on or before" days={leaveDays} value={leaveTo} onChange={(v) => setParam("leave_to", v)} any="Latest day" />
+          </div>
+        )}
+        {homeDays.length > 1 && (
+          <div className="flex items-center gap-2 text-[13px] text-muted">
+            <span>Home by</span>
+            <DaySelect label="Home by" days={homeDays} value={homeBy} onChange={(v) => setParam("home_by", v)} any="Any day" />
+          </div>
+        )}
+        {firstLeg.from.length > 1 && (
+          <label className="flex items-center gap-2 text-[13px] text-muted">
+            <span>From</span>
+            <select className="field" value={from} onChange={(e) => setParam("from", e.target.value)}>
+              <option value="">{firstLeg.from.join(" or ")}</option>
+              {firstLeg.from.map((a) => (
                 <option key={a} value={a}>
                   {a} only
                 </option>
               ))}
-          </select>
-        </label>
+            </select>
+          </label>
+        )}
         <label className="field flex cursor-pointer items-center gap-2 text-[13px]" title="On days with a nonstop, price that flight as the nonstop. Days without one keep their cheapest connection.">
           <input type="checkbox" checked={nonstop} onChange={(e) => setParam("nonstop", e.target.checked ? "1" : "")} className="h-4 w-4 accent-[var(--accent)]" />
           Nonstop where offered
         </label>
+        {filtered && (
+          <button type="button" className="tap text-[13px] text-accent hover:underline" onClick={() => setParams({}, { replace: true })}>
+            Clear filters
+          </button>
+        )}
       </div>
       {nonstop && <p className="-mt-2 mb-4 text-[12px] text-muted">Each day that has a nonstop is priced as the nonstop; days without one keep their cheapest connection, so some options still have stops.</p>}
 
       <div className="grid gap-4">
-        <Card title="Cheapest whole trips" action={`${ranking.combinations} combinations priced, door to door`}>
+        <Card
+          title="Best whole trips"
+          action={
+            <fieldset className="flex items-center gap-1">
+              <legend className="sr-only">Sort by</legend>
+              <span className="mr-1">Sort by</span>
+              {(
+                [
+                  ["per_night", "Per night"],
+                  ["total", "Total"],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={sort === k}
+                  className={`btn !min-h-0 px-2 py-0.5 text-[12px] ${sort === k ? "!border-accent bg-accent-wash text-ink" : ""}`}
+                  onClick={() => setParam("sort", k === "total" ? "total" : "")}
+                >
+                  {label}
+                </button>
+              ))}
+            </fieldset>
+          }
+        >
+          <p className="px-4 pt-1 text-[12px] text-muted">
+            Door to door: flights, bags, transfers, hotel, taxes and food. {sort === "per_night" ? "Per night is the total divided by nights away, so longer trips look cheaper; the table below shows what each extra night costs." : "Cheapest total first, so shorter trips come first."}
+          </p>
           {options.length === 0 ? (
             <Empty>{ranking.combinations === 0 && !lastChecked ? "No prices yet. Check now to price this trip." : "Nothing fits these filters."}</Empty>
           ) : (
             <ol className="divide-y divide-line-soft">
               {options.map((g, i) => (
-                <RankedRow key={g.r.key} r={g.r} origins={g.origins} rank={i + 1} travelers={trip.spec.travelers} />
+                <RankedRow key={g.r.key} r={g.r} origins={g.origins} rank={i + 1} spec={trip.spec} sort={sort} />
               ))}
             </ol>
           )}
@@ -111,14 +166,14 @@ export function Trip() {
           )}
         </Card>
 
-        <DateGrid data={data} />
+        <LengthTable data={data} />
 
         {legs.map((l) => (
           <LegFares key={l.id} label={l.label} fares={l.fares} watchId={l.watch?.id ?? null} checked={l.watch?.last_checked_at ?? null} />
         ))}
 
         {stays.map((s) => (
-          <StayTable key={s.id} stay={s} note={trip.spec.stays.find((x) => x.id === s.id)?.ground_note} />
+          <StayTable key={s.id} stay={s} spec={trip.spec.stays.find((x) => x.id === s.id)} />
         ))}
 
         <Card
@@ -133,6 +188,30 @@ export function Trip() {
         </Card>
       </div>
     </>
+  );
+}
+
+/** Calendar days between two local date-times ("+1" for an overnight flight). */
+function dayDiff(a: string, b: string): number {
+  return Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86400_000);
+}
+
+function addDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const next = new Date(y!, m! - 1, d! + 1);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
+}
+
+function DaySelect({ label, days, value, onChange, any }: { label: string; days: string[]; value: string; onChange: (v: string) => void; any: string }) {
+  return (
+    <select className="field" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{any}</option>
+      {days.map((d) => (
+        <option key={d} value={d}>
+          {day(d)}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -152,70 +231,91 @@ function groupByOrigin(options: RankedTrip[]): { r: RankedTrip; origins: string[
 /** "About 2 hours" → "about 2 hours", but leave names alone. */
 const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) && !/^[A-Z][a-z]+ [A-Z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
 
-function RankedRow({ r, origins, rank, travelers }: { r: RankedTrip; origins: string[]; rank: number; travelers: number }) {
+/** "5 Lisbon · 3 Porto · 1 on overnight flights": nights not spent in a place are overnight flights. */
+function placesText(nights: number, places: RankedTrip["places"]): string {
+  const flying = nights - places.reduce((n, p) => n + p.nights, 0);
+  return [...places.map((p) => `${p.nights} ${p.label}`), ...(flying > 0 ? [`${flying} on overnight flights`] : [])].join(" · ");
+}
+
+const ROW = "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 text-[13px] sm:grid-cols-[7.5rem_minmax(0,1fr)_auto]";
+
+function RankedRow({ r, origins, rank, spec, sort }: { r: RankedTrip; origins: string[]; rank: number; spec: Spec; sort: "per_night" | "total" }) {
   const b = r.breakdown;
   const parts = [
     ["Flights", b.fares],
     ["Bags", b.bags],
-    ["Ground", b.ground],
-    ["Stay", b.stays],
+    ["Transfers", b.ground],
+    ["Hotel", b.stays],
+    ["Taxes & fees", b.taxes],
+    ["Food", b.food],
     ["Home", b.home],
   ].filter(([, v]) => (v as number) > 0) as [string, number][];
+  const big = sort === "per_night" && r.nights > 0;
   return (
     <li className="px-4 py-3.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <div className="flex items-baseline gap-2.5">
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <span className={`num text-[12px] font-semibold ${rank === 1 ? "text-good" : "text-faint"}`}>#{rank}</span>
-          <span className="num text-[20px] font-semibold tracking-tight">{money(r.total_cents)}</span>
-          <span className="num text-[12.5px] text-muted">{money(r.total_cents / travelers)} each</span>
+          <span className="num text-[20px] font-semibold tracking-tight">
+            {big ? money(r.per_night_cents) : money(r.total_cents)}
+            {big && <span className="text-[13px] font-normal text-muted">/night</span>}
+          </span>
+          <span className="num text-[12.5px] text-muted">
+            {big ? `${money(r.total_cents)} total` : r.nights > 0 ? `${money(r.per_night_cents)}/night` : ""} · {money(r.total_cents / spec.travelers)} each
+          </span>
         </div>
         <div className="num text-[12px] text-muted">{parts.map(([k, v]) => `${k} ${money(v)}`).join(" · ")}</div>
       </div>
+      {r.nights > 0 && (
+        <div className="mt-1 text-[12.5px]">
+          <span className="font-medium">{plural(r.nights, "night")} away</span>
+          {r.places.length > 0 && <span className="text-muted">: {placesText(r.nights, r.places)}</span>}
+        </div>
+      )}
       <div className="mt-2 grid gap-1.5">
-        {r.legs.map((l, li) => (
-          <div key={l.leg_id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 text-[13px] sm:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
-            <div className="text-muted max-sm:col-span-2">
-              {day(l.date)} <span className="text-faint">· {l.label}</span>
-            </div>
-            <div className="min-w-0">
-              <span className="font-medium">
-                {li === 0 && origins.length > 1 ? origins.join(" or ") : l.from} → {l.to}
-              </span>{" "}
-              <span className="text-muted">
-                {clock(l.option.depart)} – {clock(l.option.arrive)}
-                {l.option.arrive.slice(0, 10) !== l.option.depart.slice(0, 10) && <sup className="ml-0.5 text-[10px]">+1</sup>} · {duration(l.option.duration_minutes)} ·{" "}
-                {stopsLabel(l.option.stops)}
-                {l.option.stops > 0 && ` (${l.option.segments.slice(0, -1).map((s) => s.to).join(", ")})`} · {[...new Set(l.option.segments.map((s) => s.airline_name))].join(", ")}
-              </span>
-            </div>
-            <div className="num text-right text-[13px]">
-              {money(l.fare_cents)}
-              {l.bag_cents > 0 && <span className="text-muted"> +{money(l.bag_cents)} bags</span>}
-              {l.option.booking_url && (
-                <a className="tap ml-2 inline-flex items-center gap-0.5 text-accent hover:underline" href={l.option.booking_url} target="_blank" rel="noreferrer">
-                  Book <ExternalIcon />
-                </a>
+        {r.legs.map((l, li) => {
+          const stay = r.stays.find((s) => s.after_leg === l.leg_id);
+          const place = r.places.find((p) => p.after_leg === l.leg_id && !p.paid);
+          return (
+            <div key={l.leg_id} className="grid gap-1.5">
+              <div className={ROW}>
+                <div className="text-muted max-sm:col-span-2">
+                  {day(l.date)} <span className="text-faint">· {l.label}</span>
+                </div>
+                <div className="min-w-0">
+                  <span className="font-medium">
+                    {li === 0 && origins.length > 1 ? origins.join(" or ") : l.from} → {l.to}
+                  </span>{" "}
+                  <span className="text-muted">
+                    {clock(l.option.depart)} – {clock(l.option.arrive)}
+                    {dayDiff(l.option.depart, l.option.arrive) > 0 && <sup className="ml-0.5 text-[10px]">+{dayDiff(l.option.depart, l.option.arrive)}</sup>} · {duration(l.option.duration_minutes)} ·{" "}
+                    {stopsLabel(l.option.stops)}
+                    {l.option.stops > 0 && ` (${l.option.segments.slice(0, -1).map((s) => s.to).join(", ")})`} · {[...new Set(l.option.segments.map((s) => s.airline_name))].join(", ")}
+                  </span>
+                </div>
+                <div className="num text-right text-[13px]">
+                  {money(l.fare_cents)}
+                  {l.bag_cents > 0 && <span className="text-muted"> +{money(l.bag_cents)} bags</span>}
+                  {l.option.booking_url && (
+                    <a className="tap ml-2 inline-flex items-center gap-0.5 text-accent hover:underline" href={l.option.booking_url} target="_blank" rel="noreferrer">
+                      Book <ExternalIcon />
+                    </a>
+                  )}
+                </div>
+              </div>
+              {stay && <StayLines s={stay} spec={spec.stays.find((x) => x.id === stay.stay_id)} />}
+              {place && (
+                <div className={ROW}>
+                  <div className="text-muted max-sm:col-span-2">
+                    {plural(place.nights, "night")} <span className="text-faint">· {place.label}</span>
+                  </div>
+                  <div className="min-w-0 text-muted">{place.note ? lowerFirst(place.note).replace(/^./, (c) => c.toUpperCase()) : "Not priced"}</div>
+                  <div className="num text-right text-faint">{money(0)}</div>
+                </div>
               )}
             </div>
-          </div>
-        ))}
-        {r.stays.map((s) => (
-          <div key={s.stay_id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 text-[13px] sm:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
-            <div className="text-muted max-sm:col-span-2">
-              {dayShort(s.check_in)}–{dayShort(s.check_out)} <span className="text-faint">· {s.label}</span>
-            </div>
-            <div className="min-w-0">
-              <span className="font-medium">
-                {s.nights} nights at {s.hotel.name}
-              </span>{" "}
-              <span className="text-muted">
-                {money(s.hotel.nightly_cents)}/night{s.hotel.rating ? ` · ${s.hotel.rating.toFixed(1)}★ rating` : ""}
-                {s.ground_cents > 0 && ` · plus ${money(s.ground_cents)} ferry or transfers, both ways`}
-              </span>
-            </div>
-            <div className="num text-right">{money(s.hotel.total_cents)}</div>
-          </div>
-        ))}
+          );
+        })}
         {r.home?.note && (
           <div className="text-[12px] text-faint">
             Landing at {r.home.airport}: {lowerFirst(r.home.note)}
@@ -226,49 +326,83 @@ function RankedRow({ r, origins, rank, travelers }: { r: RankedTrip; origins: st
   );
 }
 
-function DateGrid({ data }: { data: TripOverview }) {
-  const grid = data.ranking.grid;
-  const origins = [...new Set(grid.map((g) => g.from))];
-  const dates = [...new Set(grid.map((g) => g.date))];
-  const totals = grid.map((g) => g.total_cents).filter((v): v is number => v !== null);
-  const min = totals.length ? Math.min(...totals) : null;
-  if (dates.length <= 1 && origins.length <= 1) return null;
+function StayLines({ s, spec }: { s: RankedTrip["stays"][number]; spec?: Spec["stays"][number] }) {
+  const tin = s.transfers.find((t) => t.way === "in");
+  const tout = s.transfers.find((t) => t.way === "out");
+  const sub = (label: string, text: ReactNode, cents: number, key: string) => (
+    <div key={key} className={`${ROW} text-[12.5px]`}>
+      <div className="text-faint max-sm:hidden">{label}</div>
+      <div className="min-w-0 text-muted">
+        <span className="sm:hidden">{label}: </span>
+        {text}
+      </div>
+      <div className="num text-right text-muted">{money(cents)}</div>
+    </div>
+  );
   return (
-    <Card title={`Whole trip by day you leave (${data.trip.spec.legs[0]!.label.toLowerCase()})`} action="Cheapest total for each day, with your filters">
+    <div className="grid gap-1 rounded-md border border-line-soft px-2 py-1.5 sm:-mx-2">
+      {tin && sub("Getting there", <>{tin.airport} → {s.label}{tin.note ? `: ${tin.note}` : ""}</>, tin.cents, "in")}
+      <div className={ROW}>
+        <div className="text-muted max-sm:col-span-2">
+          {dayShort(s.check_in)}–{dayShort(s.check_out)} <span className="text-faint">· {s.label}</span>
+        </div>
+        <div className="min-w-0">
+          <span className="font-medium">
+            {plural(s.nights, "night")} at {s.hotel.name}
+          </span>{" "}
+          <span className="text-muted">
+            {money(s.hotel.nightly_cents)}/night{s.hotel.rating ? ` · ${s.hotel.rating.toFixed(1)}★ rating` : ""}
+          </span>
+          <span className={`chip ml-1.5 align-middle text-[11px] ${s.meals === "unknown" ? "text-faint" : ""}`} title={s.meals_note ?? (s.meals === "unknown" ? "Not researched yet; counted as room only" : undefined)}>
+            {MEALS_LABEL[s.meals]}
+          </span>
+        </div>
+        <div className="num text-right">{money(s.hotel.total_cents)}</div>
+      </div>
+      {s.taxes_cents > 0 && sub("Taxes & fees", `Estimated at ${spec?.tax_pct ?? "?"}% of the hotel price${spec?.tax_note ? ` (${spec.tax_note})` : ""}`, s.taxes_cents, "tax")}
+      {s.food_cents > 0 && sub("Food", `Estimated ${money(spec?.food_per_day_cents ?? 0)} a day${s.meals === "breakfast" ? " less breakfast" : ""}; ${s.meals === "unknown" ? "meals not checked yet" : "not included in the rate"}`, s.food_cents, "food")}
+      {tout && sub("Getting back", <>{s.label} → {tout.airport}{tout.note ? `: ${tout.note}` : ""}</>, tout.cents, "out")}
+    </div>
+  );
+}
+
+function LengthTable({ data }: { data: Overview }) {
+  const rows = data.ranking.by_length;
+  if (rows.length <= 1) return null;
+  const minPer = Math.min(...rows.map((r) => r.per_night_cents));
+  return (
+    <Card title="Cost by trip length" action="Cheapest option of each length, with your filters">
       <div className="overflow-x-auto px-4 pt-2 pb-3.5">
-        <table className="w-full min-w-[320px] text-[13px]">
+        <table className="w-full min-w-[420px] text-[13px]">
           <thead>
             <tr className="text-left text-[11.5px] text-muted">
-              <th className="py-1.5 pr-3 font-medium">Leave</th>
-              {origins.map((o) => (
-                <th key={o} className="py-1.5 pr-3 text-right font-medium">
-                  From {o}
-                </th>
-              ))}
+              <th className="py-1.5 pr-3 font-medium">Nights away</th>
+              <th className="py-1.5 pr-3 text-right font-medium">Total</th>
+              <th className="py-1.5 pr-3 text-right font-medium">Per night</th>
+              <th className="py-1.5 text-right font-medium">One more night</th>
             </tr>
           </thead>
           <tbody>
-            {dates.map((d) => (
-              <tr key={d} className="border-t border-line-soft">
-                <td className="py-1.5 pr-3 whitespace-nowrap">{day(d)}</td>
-                {origins.map((o) => {
-                  const cell = grid.find((g) => g.date === d && g.from === o);
-                  const best = cell?.total_cents !== null && cell?.total_cents === min;
-                  return (
-                    <td key={o} className="num py-1.5 pr-3 text-right">
-                      {cell?.total_cents === null || !cell ? (
-                        <span className="text-faint">—</span>
-                      ) : (
-                        <span className={best ? "rounded bg-good-wash px-1.5 py-0.5 font-semibold text-good" : ""}>{money(cell.total_cents)}</span>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
+            {rows.map((r, i) => {
+              const prev = rows[i - 1];
+              const extra = prev && prev.nights === r.nights - 1 ? r.total_cents - prev.total_cents : null;
+              return (
+                <tr key={r.nights} className="border-t border-line-soft align-top">
+                  <td className="py-1.5 pr-3">
+                    <div className="font-medium">{plural(r.nights, "night")}</div>
+                    <div className="text-[11.5px] text-muted">{placesText(r.nights, r.places)}</div>
+                  </td>
+                  <td className="num py-1.5 pr-3 text-right">{money(r.total_cents)}</td>
+                  <td className="num py-1.5 pr-3 text-right">
+                    <span className={r.per_night_cents === minPer ? "rounded bg-good-wash px-1.5 py-0.5 font-semibold text-good" : ""}>{money(r.per_night_cents)}</span>
+                  </td>
+                  <td className="num py-1.5 text-right text-muted">{extra === null ? "—" : `${extra >= 0 ? "+" : "−"}${money(Math.abs(extra))}`}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
-        {totals.length < grid.length && <p className="mt-2 text-[12px] text-muted">— means no whole trip leaving that day fits your filters, or a price is missing.</p>}
+        <p className="mt-2 text-[12px] text-muted">“One more night” is what this length costs over one night shorter: the price of an extra day.</p>
       </div>
     </Card>
   );
@@ -344,7 +478,8 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
   );
 }
 
-function StayTable({ stay, note }: { stay: TripOverview["stays"][number]; note?: string }) {
+function StayTable({ stay, spec }: { stay: TripOverview["stays"][number]; spec?: Spec["stays"][number] }) {
+  const meals = (h: { key: string; name: string }): Meals => spec?.hotels?.[h.key]?.meals ?? (/all[\s-]*inclusive/i.test(h.name) ? "all_inclusive" : "unknown");
   const [all, setAll] = useState(false);
   const shown = all ? stay.hotels : stay.hotels.filter((h, i) => h.shortlisted || i < 8);
   return (
@@ -390,7 +525,7 @@ function StayTable({ stay, note }: { stay: TripOverview["stays"][number]; note?:
                         {h.name}
                       </div>
                       <div className="text-[11px] text-muted">
-                        {[h.stars ? `${h.stars}-star` : null, h.rating ? `${h.rating.toFixed(1)} rating` : null, h.reviews ? `${h.reviews.toLocaleString()} reviews` : null].filter(Boolean).join(" · ")}
+                        {[h.stars ? `${h.stars}-star` : null, h.rating ? `${h.rating.toFixed(1)} rating` : null, h.reviews ? `${h.reviews.toLocaleString()} reviews` : null, meals(h) !== "unknown" ? MEALS_LABEL[meals(h)].toLowerCase() : null].filter(Boolean).join(" · ")}
                       </div>
                     </td>
                     {stay.check_ins.map((d) => {
@@ -407,7 +542,9 @@ function StayTable({ stay, note }: { stay: TripOverview["stays"][number]; note?:
             </table>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-4 py-2.5 text-[12px] text-muted">
-            <span>Per night, usually before taxes and fees. Columns are check-in days; nights follow from the next flight. ★ shortlisted hotels set the whole-trip price and alert on drops.{note ? ` ${note}` : ""}</span>
+            <span>
+              Per night, usually before taxes and fees{spec?.tax_pct !== undefined ? ` (trips add an estimated ${spec.tax_pct}%)` : ""}. Columns are check-in days; nights follow from the next flight. ★ shortlisted hotels set the whole-trip price and alert on drops.
+            </span>
             {stay.hotels.length > shown.length || all ? (
               <button type="button" className="btn" onClick={() => setAll((a) => !a)}>
                 {all ? "Show fewer" : `Show all ${stay.hotels.length}`}

@@ -14,6 +14,15 @@ export interface LegSpec {
   max_stops?: MaxStops;
 }
 
+/** What a hotel's rate includes. Set during planning research; Google's data doesn't say. */
+export type Meals = "all_inclusive" | "breakfast" | "none";
+export const MEALS: Meals[] = ["all_inclusive", "breakfast", "none"];
+
+export interface HotelInfo {
+  meals?: Meals;
+  note?: string;
+}
+
 export interface StaySpec {
   id: string;
   label: string;
@@ -28,9 +37,18 @@ export interface StaySpec {
   min_stars?: number;
   /** Hotel keys (from search_stays) to rank and alert on. Empty: the cheapest hotel that meets the filters. */
   shortlist?: string[];
-  /** Cost for the whole party between an airport and the stay, each way, e.g. { CUN: 12000, CZM: 2000 }. */
+  /** Cost for the whole party between an airport and the stay, each way, e.g. { LIS: 4000, OPO: 9000 }. */
   ground: Record<string, number>;
   ground_note?: string;
+  /** Per airport: how you get between it and the stay, e.g. { LIS: "metro + walk, 40 minutes" }. */
+  ground_notes?: Record<string, string>;
+  /** Taxes and fees as a percent of the hotel price (Google's prices usually leave them out), e.g. 19. */
+  tax_pct?: number;
+  tax_note?: string;
+  /** Food for the whole party per day at hotels whose rate doesn't include meals. Breakfast-only hotels count 75% of it. */
+  food_per_day_cents?: number;
+  /** By hotel key: what the rate includes, from research. */
+  hotels?: Record<string, HotelInfo>;
 }
 
 export interface TripSpec {
@@ -45,6 +63,8 @@ export interface TripSpec {
   bag_note?: string;
   /** Per leg id: why nothing is priced between that leg and the next (e.g. "staying with family"). */
   gap_notes?: Record<string, string>;
+  /** Per leg id: the place name for the nights after that leg when there's no stay (e.g. "Porto"). */
+  gap_places?: Record<string, string>;
   alerts?: { min_drop_cents?: number; min_drop_pct?: number };
   /** Check intervals in minutes. */
   intervals?: { flights?: number; stays?: number };
@@ -120,6 +140,17 @@ export function validateSpec(input: unknown): TripSpec {
     const minN = st.min_nights ?? 1;
     const maxN = st.max_nights ?? 30;
     if (!(minN >= 1 && maxN >= minN)) fail(`stays[${i}] min_nights/max_nights are inconsistent`);
+    const strings = (v: unknown, what: string): Record<string, string> | undefined => {
+      if (v === undefined) return undefined;
+      if (!v || typeof v !== "object") fail(`stays[${i}].${what} must be an object of strings`);
+      return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === "string")) as Record<string, string>;
+    };
+    if (st.tax_pct !== undefined && !(typeof st.tax_pct === "number" && st.tax_pct >= 0 && st.tax_pct <= 60)) fail(`stays[${i}].tax_pct must be a percent from 0 to 60`);
+    const hotels: Record<string, HotelInfo> = {};
+    for (const [key, h] of Object.entries(st.hotels ?? {})) {
+      if (h?.meals !== undefined && !MEALS.includes(h.meals)) fail(`stays[${i}].hotels.${key}.meals must be one of ${MEALS.join(", ")}`);
+      hotels[key] = { meals: h?.meals, note: typeof h?.note === "string" ? h.note : undefined };
+    }
     return {
       id: st.id,
       label: st.label?.trim() || st.query,
@@ -133,6 +164,11 @@ export function validateSpec(input: unknown): TripSpec {
       shortlist: st.shortlist ?? [],
       ground,
       ground_note: st.ground_note,
+      ground_notes: strings(st.ground_notes, "ground_notes"),
+      tax_pct: st.tax_pct,
+      tax_note: st.tax_note,
+      food_per_day_cents: st.food_per_day_cents === undefined ? undefined : cents(st.food_per_day_cents, `stays[${i}].food_per_day_cents`),
+      hotels,
     };
   });
   const bag_fees: Record<string, number> = {};
@@ -154,6 +190,7 @@ export function validateSpec(input: unknown): TripSpec {
     bag_fees,
     bag_note: s.bag_note,
     gap_notes: s.gap_notes && typeof s.gap_notes === "object" ? Object.fromEntries(Object.entries(s.gap_notes).filter(([, v]) => typeof v === "string")) : undefined,
+    gap_places: s.gap_places && typeof s.gap_places === "object" ? Object.fromEntries(Object.entries(s.gap_places).filter(([, v]) => typeof v === "string")) : undefined,
     alerts: s.alerts,
     intervals: { flights: s.intervals?.flights ?? 360, stays: s.intervals?.stays ?? 720 },
   };

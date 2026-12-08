@@ -1,8 +1,8 @@
 /** One price a provider found: a single series of a watch at one moment. */
 export interface Quote {
-  /** Stable key for what is priced, e.g. "SEA-CZM-2027-03-04". */
+  /** Stable key for what is priced, e.g. "SEA-LIS-2030-05-04". */
   series: string;
-  /** Human label for the series, e.g. "SEA → CZM, Thu Mar 4". */
+  /** Human label for the series, e.g. "SEA → LIS, Sat May 4". */
   label?: string;
   /** Total price in cents, or null when nothing is available. */
   price_cents: number | null;

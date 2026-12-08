@@ -51,7 +51,7 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
 
 - `watches`: `id`, `namespace` (the layer that owns it: `travel`), `kind` (the provider: `flight`, `stay`), `label`, `params` JSON, `owner_ref` (layer-defined, e.g. `trip:3/leg:out`), `interval_minutes`, `target_cents`, `min_drop_cents`, `min_drop_pct`, `active`, `created_at`, `last_checked_at`, `next_check_at`, `last_error`, `consecutive_errors`.
 - `checks`: one row per run of a watch: `status`, `provider`, `error`, `series_count`, timings.
-- `observations`: one price for one **series** of a watch at one time. A watch can track many series; for a flight watch a series is `SEA-CZM-2027-03-04`, for a stay watch `hotel-key|2027-03-04|2027-03-11`. Columns: `watch_id`, `check_id`, `series`, `observed_at`, `price_cents` (null when nothing is available), `currency`, `detail` JSON (the best option's facts), `url`.
+- `observations`: one price for one **series** of a watch at one time. A watch can track many series; for a flight watch a series is `SEA-LIS-2030-05-04`, for a stay watch `hotel-key|2030-05-04|2030-05-11`. Columns: `watch_id`, `check_id`, `series`, `observed_at`, `price_cents` (null when nothing is available), `currency`, `detail` JSON (the best option's facts), `url`.
 - `series`: the latest, lowest and highest price per (watch, series), kept current on every observation so lists are fast.
 - `alerts`: `namespace`, `watch_id`, `series`, `kind` (`new_low`, `below_target`, `trip_best`, `watch_error`, later `summary`), `title`, `message`, `data` JSON, `created_at`, `notified_at`, `notify_error`, `dismissed_at`.
 - `settings`: key/value.
@@ -65,6 +65,9 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
   - `stays`: `id`, `label`, the search `query` (e.g. a town), `after_leg` and `before_leg` (the stay runs from the first leg's arrival to the next leg's departure), `min_nights`, `max_nights`, `min_rating`, `min_stars`, `shortlist` (hotel keys; if set, ranking uses the cheapest shortlisted hotel), and `ground`: the cost for the whole party of getting between each airport and the stay, each way (e.g. a ferry).
   - `home_ground`: an extra cost per final arrival airport (e.g. a longer drive), with a note.
   - `gap_notes`: per leg, why nothing is priced between it and the next leg (e.g. staying with family). Without one, the ranking says those nights aren't priced.
+  - `gap_places`: per leg, a place name for those unpriced nights, so options read "5 Lisbon · 3 Porto".
+  - Per stay: `ground_notes` (how you get from each airport), `tax_pct` and `tax_note` (taxes and fees as a % of the hotel price), `food_per_day_cents` (party food per day where meals aren't included; breakfast-only counts 75%), and `hotels` (per hotel key: `meals` all_inclusive, breakfast or none, plus a note). Google's data doesn't say what a rate includes, so planning sessions research it and record it with `set_hotel_info`; hotels not checked count as room only unless the name says all-inclusive.
+- **Ranking (2026-12-07):** the whole-trip cost adds transfers, taxes and food to flights, bags and the hotel; each stay picks the hotel that's cheapest all in. Options sort by cost per night away (total ÷ nights from the first flight to the last landing) or by total. A cost-by-length table shows the cheapest option of each length and what one more night costs. Filters are by days: leave between, home by, origin and nonstop. Trip alerts still track the cheapest total.
   - `bag_fees`: per airline code, cents per traveler per flight for what the fare leaves out (e.g. a carry-on on a basic fare).
   - `alerts`: `min_drop_cents` and `min_drop_pct` for the trip's watches.
 - Saving a trip creates or updates its watches: one `flight` watch per leg (every from × to × date as series) and one `stay` watch per stay (one search per possible check-in date).
@@ -96,7 +99,7 @@ Missing prices make a combination incomplete; it is shown with what's missing ra
 Over stdio (`th mcp`), registered once with `claude mcp add --scope user`. Results are JSON; money is cents.
 
 - **Live search (no watch needed):** `search_flights` (routes × dates, with stops and airline filters), `flight_dates` (cheapest fare per day across a window, for comparing dates), `compare_destinations` (cheapest fare per destination from one or more origins over a window), `search_stays` (a place and dates, with filters), `stay_details` (rooms and rates for one hotel), `find_airports`.
-- **Trips:** `list_trips`, `trip_overview` (spec, watches, latest prices, ranking), `save_trip` (create or update from a spec; creates its watches), `rank_trip` (with overrides: min nights, a specific hotel, origins).
+- **Trips:** `list_trips`, `trip_overview` (spec, watches, latest prices, ranking), `save_trip` (create or update from a spec; creates its watches), `set_hotel_info` (meals and a note for one hotel), with ranking options on `trip_overview` (leave and home days, sort, a specific hotel, origins, nonstop).
 - **Watches:** `list_watches` (every watch with latest, low and target), `price_history`, `set_target`, `pause_watch`, `check_now`.
 - **Alerts:** `list_alerts`, `dismiss_alert`, `notify_test`.
 

@@ -3,7 +3,7 @@ import { daysBetween } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
 import { type FlightDetail, type FlightOption, parseFlightSeries } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
-import { type LegSpec, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
+import { type LegSpec, type Meals, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
 
 /** The cheapest current fare for one leg's route on one day. */
 export interface LegFare {
@@ -38,22 +38,52 @@ export interface RankedLeg {
   best_nonstop: FlightOption | null;
 }
 
+export interface Transfer {
+  /** "in": airport to the stay; "out": the stay to the airport. */
+  way: "in" | "out";
+  airport: string;
+  cents: number;
+  note?: string;
+}
+
 export interface RankedStay {
   stay_id: string;
+  after_leg: string;
   label: string;
   check_in: string;
   check_out: string;
   nights: number;
   hotel: StayOption;
+  /** What the rate includes; "unknown" until research sets it (counted as room only). */
+  meals: Meals | "unknown";
+  meals_note?: string;
+  taxes_cents: number;
+  food_cents: number;
   ground_cents: number;
-  /** Other hotels that would fit the same nights, cheapest first. */
-  alternatives: Pick<StayOption, "key" | "name" | "total_cents" | "nightly_cents" | "rating" | "stars">[];
+  transfers: Transfer[];
+  /** Other hotels that would fit the same nights, cheapest first (hotel, taxes and food). */
+  alternatives: (Pick<StayOption, "key" | "name" | "total_cents" | "nightly_cents" | "rating" | "stars"> & { meals: Meals | "unknown"; all_in_cents: number })[];
+}
+
+/** A stretch of nights in one place: a priced stay, or nights covered some other way (family, a group booking). */
+export interface Place {
+  /** The leg these nights follow. */
+  after_leg: string;
+  label: string;
+  nights: number;
+  paid: boolean;
+  note?: string;
 }
 
 export interface RankedTrip {
   key: string;
   total_cents: number;
-  breakdown: { fares: number; bags: number; ground: number; stays: number; home: number };
+  /** Nights from the first flight's day to the last flight's landing day. */
+  nights: number;
+  /** total ÷ nights (the total when there are no nights). */
+  per_night_cents: number;
+  breakdown: { fares: number; bags: number; ground: number; stays: number; taxes: number; food: number; home: number };
+  places: Place[];
   legs: RankedLeg[];
   stays: RankedStay[];
   home: { airport: string; cents: number; note?: string } | null;
@@ -66,6 +96,13 @@ export interface RankOptions {
   /** Override the stay nights window for every stay. */
   min_nights?: number;
   max_nights?: number;
+  /** First flight on or after / on or before these days (YYYY-MM-DD). */
+  leave_from?: string;
+  leave_to?: string;
+  /** Last flight lands on or before this day. */
+  home_by?: string;
+  /** "per_night" (default) or "total". */
+  sort?: "per_night" | "total";
   /** Price every stay at this hotel key instead of the cheapest. */
   hotel?: string;
   /** Prefer nonstop fares where one exists (priced as the nonstop). */
@@ -77,6 +114,8 @@ export interface RankResult {
   combinations: number;
   /** Cheapest total per first-leg date × origin: the trip's date grid. */
   grid: { date: string; from: string; total_cents: number | null; key: string | null }[];
+  /** The cheapest option for each trip length, shortest first. */
+  by_length: { nights: number; total_cents: number; per_night_cents: number; places: Place[]; key: string }[];
   missing: Record<string, string[]>;
   checked_at: RankInputs["checked_at"];
   notes: string[];
@@ -89,6 +128,35 @@ function hotelOk(h: StayOption, stay: StaySpec, opts: RankOptions): boolean {
   if (stay.min_rating !== undefined && (h.rating ?? 0) < stay.min_rating) return false;
   if (stay.min_stars !== undefined && (h.stars ?? 0) < stay.min_stars) return false;
   return true;
+}
+
+export function mealsFor(stay: StaySpec, h: Pick<StayOption, "key" | "name">): Meals | "unknown" {
+  return stay.hotels?.[h.key]?.meals ?? (/all[\s-]*inclusive/i.test(h.name) ? "all_inclusive" : "unknown");
+}
+
+/** Hotel price plus estimated taxes and food for these nights. */
+export function stayCosts(stay: StaySpec, h: StayOption): { meals: Meals | "unknown"; taxes: number; food: number; all_in: number } {
+  const meals = mealsFor(stay, h);
+  const total = h.total_cents ?? 0;
+  const taxes = Math.round((total * (stay.tax_pct ?? 0)) / 100);
+  const share = meals === "all_inclusive" ? 0 : meals === "breakfast" ? 0.75 : 1;
+  const food = Math.round((stay.food_per_day_cents ?? 0) * h.nights * share);
+  return { meals, taxes, food, all_in: total + taxes + food };
+}
+
+const landed = (l: RankedLeg) => l.option.arrive.slice(0, 10);
+
+function placesFor(spec: TripSpec, legs: RankedLeg[], stays: RankedStay[]): Place[] {
+  const places: Place[] = [];
+  for (let i = 0; i + 1 < legs.length; i++) {
+    const a = legs[i]!;
+    const nights = daysBetween(landed(a), legs[i + 1]!.date);
+    if (nights <= 0) continue;
+    const stay = stays.find((s) => s.after_leg === a.leg_id);
+    if (stay) places.push({ after_leg: a.leg_id, label: stay.label, nights, paid: true });
+    else places.push({ after_leg: a.leg_id, label: spec.gap_places?.[a.leg_id] ?? a.to, nights, paid: false, note: spec.gap_notes?.[a.leg_id] });
+  }
+  return places;
 }
 
 function bagCents(spec: TripSpec, o: FlightOption): number {
@@ -111,17 +179,25 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
       combinations++;
       const last = chosen.at(-1)!;
       const home = spec.home_ground?.[last.to];
+      if (opts.home_by && landed(last) > opts.home_by) return;
       const breakdown = {
         fares: chosen.reduce((s, l) => s + l.fare_cents, 0),
         bags: chosen.reduce((s, l) => s + l.bag_cents, 0),
         ground: stays.reduce((s, st) => s + st.ground_cents, 0),
         stays: stays.reduce((s, st) => s + (st.hotel.total_cents ?? 0), 0),
+        taxes: stays.reduce((s, st) => s + st.taxes_cents, 0),
+        food: stays.reduce((s, st) => s + st.food_cents, 0),
         home: home?.cents ?? 0,
       };
+      const total = Object.values(breakdown).reduce((a, b) => a + b, 0);
+      const nights = Math.max(0, daysBetween(chosen[0]!.date, landed(last)));
       results.push({
         key: [...chosen.map((l) => `${l.leg_id}:${l.from}-${l.to}-${l.date}`), ...stays.map((s) => `${s.stay_id}:${s.hotel.key}`)].join("|"),
-        total_cents: breakdown.fares + breakdown.bags + breakdown.ground + breakdown.stays + breakdown.home,
+        total_cents: total,
+        nights,
+        per_night_cents: nights > 0 ? Math.round(total / nights) : total,
         breakdown,
+        places: placesFor(spec, chosen, stays),
         legs: [...chosen],
         stays: [...stays],
         home: home ? { airport: last.to, cents: home.cents, note: home.note } : null,
@@ -133,6 +209,8 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
     const stay = prev ? stayAfter.get(prev.leg_id) : undefined;
     for (const f of inputs.fares.get(leg.id) ?? []) {
       if (i === 0 && opts.from && !opts.from.includes(f.from)) continue;
+      if (i === 0 && opts.leave_from && f.date < opts.leave_from) continue;
+      if (i === 0 && opts.leave_to && f.date > opts.leave_to) continue;
       const option = fareChoice(f);
       let nextStays = stays;
       if (prev) {
@@ -149,19 +227,28 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
           if (nights < minN || nights > maxN) continue;
           const hotels = (inputs.stays.get(stay.id)?.get(`${arrival}|${f.date}`) ?? []).filter((h) => hotelOk(h, stay, opts));
           if (hotels.length === 0) continue;
-          const sorted = [...hotels].sort((a, b) => a.total_cents! - b.total_cents!);
-          const hotel = sorted[0]!;
+          const sorted = hotels.map((h) => ({ h, c: stayCosts(stay, h) })).sort((a, b) => a.c.all_in - b.c.all_in);
+          const { h: hotel, c } = sorted[0]!;
+          const transfers: Transfer[] = [];
+          if (ground[prev.to] !== undefined) transfers.push({ way: "in", airport: prev.to, cents: ground[prev.to]!, note: stay.ground_notes?.[prev.to] });
+          if (ground[f.from] !== undefined) transfers.push({ way: "out", airport: f.from, cents: ground[f.from]!, note: stay.ground_notes?.[f.from] });
           nextStays = [
             ...stays,
             {
               stay_id: stay.id,
+              after_leg: stay.after_leg,
               label: stay.label,
               check_in: arrival,
               check_out: f.date,
               nights,
               hotel,
+              meals: c.meals,
+              meals_note: stay.hotels?.[hotel.key]?.note,
+              taxes_cents: c.taxes,
+              food_cents: c.food,
               ground_cents: (ground[prev.to] ?? 0) + (ground[f.from] ?? 0),
-              alternatives: sorted.slice(1, 4).map(({ key, name, total_cents, nightly_cents, rating, stars }) => ({ key, name, total_cents, nightly_cents, rating, stars })),
+              transfers,
+              alternatives: sorted.slice(1, 4).map(({ h: { key, name, total_cents, nightly_cents, rating, stars }, c: ac }) => ({ key, name, total_cents, nightly_cents, rating, stars, meals: ac.meals, all_in_cents: ac.all_in })),
             },
           ];
         } else if (f.from !== prev.to) continue;
@@ -171,6 +258,7 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
   }
   walk(0, [], []);
 
+  // Cheapest total first; ties and the grid use it, then re-sort per night if asked.
   results.sort((a, b) => a.total_cents - b.total_cents);
   const first = legs[0]!;
   const origins = opts.from ?? first.from;
@@ -181,9 +269,20 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
       return { date, from, total_cents: best?.total_cents ?? null, key: best?.key ?? null };
     }),
   );
+  const lengths = new Map<number, RankedTrip>();
+  for (const r of results) if (!lengths.has(r.nights)) lengths.set(r.nights, r);
+  const by_length = [...lengths.values()]
+    .sort((a, b) => a.nights - b.nights)
+    .map((r) => ({ nights: r.nights, total_cents: r.total_cents, per_night_cents: r.per_night_cents, places: r.places, key: r.key }));
+  if ((opts.sort ?? "per_night") === "per_night") results.sort((a, b) => a.per_night_cents - b.per_night_cents || a.total_cents - b.total_cents);
   for (const stay of spec.stays) {
     if (!inputs.stays.get(stay.id)?.size) notes.push(`No hotel prices yet for ${stay.label}; whole-trip totals need them.`);
-    else if (stay.shortlist?.length && !opts.hotel) notes.push(`${stay.label}: priced at the cheapest of ${stay.shortlist.length} shortlisted hotels.`);
+    else if (stay.shortlist?.length && !opts.hotel) notes.push(`${stay.label}: priced at the cheapest of ${stay.shortlist.length} shortlisted hotels, counting taxes and food.`);
+    if (stay.tax_pct === undefined) notes.push(`No taxes-and-fees estimate for ${stay.label}: hotel prices are Google's, usually before taxes.`);
+    else notes.push(`${stay.label} taxes and fees estimated at ${stay.tax_pct}% of the hotel price${stay.tax_note ? ` (${stay.tax_note})` : ""}.`);
+    if (stay.food_per_day_cents === undefined) notes.push(`No food budget for ${stay.label}: meals aren't counted.`);
+    const unknown = (stay.shortlist ?? []).filter((k) => !stay.hotels?.[k]?.meals);
+    if (unknown.length && stay.food_per_day_cents !== undefined) notes.push(`${stay.label}: meal plans not checked for ${unknown.length} shortlisted hotel${unknown.length > 1 ? "s" : ""}, counted as room only unless the name says all-inclusive.`);
   }
   for (let i = 0; i + 1 < legs.length; i++) {
     const a = legs[i]!;
@@ -198,6 +297,7 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
     options: results.slice(0, opts.limit ?? 10),
     combinations,
     grid,
+    by_length,
     missing: Object.fromEntries(inputs.missing),
     checked_at: inputs.checked_at,
     notes,

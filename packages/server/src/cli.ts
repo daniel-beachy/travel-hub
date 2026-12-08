@@ -92,7 +92,8 @@ async function trip(args: string[]): Promise<number> {
       console.log(`${t.name}: ${r.combinations} combinations priced`);
       for (const n of r.notes) console.log(`  note: ${n}`);
       for (const [i, o] of r.options.entries()) {
-        console.log(`${i + 1}. ${formatMoney(o.total_cents)}  fares ${formatMoney(o.breakdown.fares)} bags ${formatMoney(o.breakdown.bags)} ground ${formatMoney(o.breakdown.ground)} stays ${formatMoney(o.breakdown.stays)} home ${formatMoney(o.breakdown.home)}`);
+        const parts = Object.entries(o.breakdown).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${formatMoney(v)}`);
+        console.log(`${i + 1}. ${formatMoney(o.per_night_cents)}/night, ${formatMoney(o.total_cents)} for ${o.nights} nights  ${parts.join(" ")}`);
         console.log(`   ${describeTrip(o)}`);
       }
       console.log("Date grid:");

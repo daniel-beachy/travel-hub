@@ -17,7 +17,7 @@ export function describeTrip(r: RankedTrip): string {
  * later fall alerts again.
  */
 export async function updateTripBest(db: SqlDriver, trip: Trip, now: Date): Promise<Alert | null> {
-  const ranked = rankTrip(trip.spec, await loadRankInputs(db, trip), { limit: 1 });
+  const ranked = rankTrip(trip.spec, await loadRankInputs(db, trip), { limit: 1, sort: "total" });
   const best = ranked.options[0];
   if (!best) return null;
   const rule = { min_drop_cents: trip.spec.alerts?.min_drop_cents ?? DEFAULT_DROP.min_drop_cents, min_drop_pct: trip.spec.alerts?.min_drop_pct ?? DEFAULT_DROP.min_drop_pct };

@@ -73,3 +73,17 @@ export function tripRange(from: string, to: string): string {
   if (a.getMonth() === b.getMonth()) return `${md(a)} – ${b.getDate()}, ${b.getFullYear()}`;
   return `${md(a)} – ${md(b)}, ${b.getFullYear()}`;
 }
+
+/** Every day from `from` to `to`, inclusive (YYYY-MM-DD). */
+export function daysIn(from: string, to: string): string[] {
+  const out: string[] = [];
+  const d = parse(from.slice(0, 10));
+  const end = parse(to.slice(0, 10));
+  while (d <= end) {
+    out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

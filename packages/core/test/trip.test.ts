@@ -64,7 +64,7 @@ describe("whole-trip ranking", () => {
     const run = await checkAndNotify(deps);
     expect(run.outcomes.every((o) => o.status === "ok")).toBe(true);
 
-    const result = rankTrip(trip.spec, await loadRankInputs(deps.db, trip));
+    const result = rankTrip(trip.spec, await loadRankInputs(deps.db, trip), { sort: "total" });
     const best = result.options[0]!;
     // HMB→BCH Mar 2 is overnight: arrives Mar 3, so 7 nights. Cheap Inn is filtered out (rating 3.2).
     expect(best.legs.map((l) => `${l.from}-${l.to}-${l.date}`)).toEqual(["HMB-BCH-2030-03-02", "BCH-WED-2030-03-10", "WED-HMA-2030-03-13"]);
@@ -79,12 +79,75 @@ describe("whole-trip ranking", () => {
       bags: 2 * 2500, // one LC flight, two travelers
       ground: 5000 + 5000,
       stays: 7 * 150 * 100,
+      taxes: 0,
+      food: 0,
       home: 0,
     });
     expect(best.total_cents).toBe(110000 + 5000 + 10000 + 105000);
     // The grid has a total per first-leg date × origin.
     expect(result.grid).toHaveLength(4);
     expect(result.grid.every((g) => g.total_cents !== null)).toBe(true);
+    // Nights away and where they're spent.
+    expect(best.nights).toBe(11);
+    expect(best.places).toEqual([
+      { after_leg: "out", label: "Beach", nights: 7, paid: true },
+      { after_leg: "mid", label: "WED", nights: 3, paid: false, note: undefined },
+    ]);
+    expect(best.stays[0]!.transfers).toEqual([
+      { way: "in", airport: "BCH", cents: 5000, note: undefined },
+      { way: "out", airport: "BCH", cents: 5000, note: undefined },
+    ]);
+  });
+
+  it("sorts by cost per night away, filters by leave and home days, and shows each length", async () => {
+    const { deps } = await setup();
+    const { trip } = await saveTrip(deps.db, { name: "Test trip", spec }, deps.now());
+    await checkAndNotify(deps);
+    const inputs = await loadRankInputs(deps.db, trip);
+    const all = rankTrip(trip.spec, inputs, { limit: 50, sort: "total" });
+    const perNight = rankTrip(trip.spec, inputs, { limit: 50 });
+    expect(perNight.options[0]!.per_night_cents).toBe(Math.min(...all.options.map((o) => o.per_night_cents)));
+    expect(perNight.options.map((o) => o.per_night_cents)).toEqual([...perNight.options.map((o) => o.per_night_cents)].sort((a, b) => a - b));
+    // One row per length, cheapest total each.
+    expect(perNight.by_length.map((l) => l.nights)).toEqual([...new Set(all.options.map((o) => o.nights))].sort((a, b) => a - b));
+    for (const l of perNight.by_length) expect(l.total_cents).toBe(Math.min(...all.options.filter((o) => o.nights === l.nights).map((o) => o.total_cents)));
+
+    const late = rankTrip(trip.spec, inputs, { limit: 50, leave_from: "2030-03-03" });
+    expect(late.options.length).toBeGreaterThan(0);
+    expect(late.options.every((o) => o.legs[0]!.date >= "2030-03-03")).toBe(true);
+    expect(rankTrip(trip.spec, inputs, { home_by: "2030-03-12" }).options).toHaveLength(0);
+
+    const named = rankTrip({ ...trip.spec, gap_places: { mid: "Wedding town" }, gap_notes: { mid: "with family" } }, inputs);
+    expect(named.options[0]!.places[1]).toMatchObject({ label: "Wedding town", paid: false, note: "with family" });
+  });
+
+  it("adds taxes and food, and picks the hotel that's cheapest once meals count", async () => {
+    const { deps } = await setup();
+    const { trip } = await saveTrip(deps.db, { name: "Test trip", spec }, deps.now());
+    await checkAndNotify(deps);
+    const inputs = await loadRankInputs(deps.db, trip);
+    const base = validateSpec(spec);
+    const keyOf = (name: string) => [...inputs.stays.get("beach")!.values()].flat().find((h) => h.name === name)!.key;
+    const withFood = (meals: Record<string, "all_inclusive" | "breakfast" | "none">, food: number) =>
+      validateSpec({ ...spec, stays: [{ ...spec.stays[0], tax_pct: 10, food_per_day_cents: food, hotels: Object.fromEntries(Object.entries(meals).map(([n, m]) => [keyOf(n), { meals: m }])) }] });
+
+    // Nice Resort ($150) room only + $100/day food vs Fancy Resort ($300) all-inclusive: Nice wins (150+15+100 < 300+30).
+    let r = rankTrip(withFood({ "Nice Resort": "none", "Fancy Resort": "all_inclusive" }, 10000), inputs, { sort: "total" }).options[0]!;
+    expect(r.stays[0]!.hotel.name).toBe("Nice Resort");
+    let n = r.stays[0]!.nights;
+    expect(r.stays[0]!).toMatchObject({ meals: "none", taxes_cents: n * 1500, food_cents: n * 10000 });
+    expect(r.breakdown).toMatchObject({ taxes: n * 1500, food: n * 10000 });
+
+    // At $200/day food the all-inclusive is cheaper (150+15+200 > 300+30).
+    r = rankTrip(withFood({ "Nice Resort": "none", "Fancy Resort": "all_inclusive" }, 20000), inputs, { sort: "total" }).options[0]!;
+    n = r.stays[0]!.nights;
+    expect(r.stays[0]!).toMatchObject({ meals: "all_inclusive", food_cents: 0, taxes_cents: n * 3000 });
+    expect(r.stays[0]!.hotel.name).toBe("Fancy Resort");
+
+    // Breakfast counts 75% of the food budget; no settings, no taxes or food.
+    r = rankTrip(withFood({ "Nice Resort": "breakfast" }, 10000), inputs, { sort: "total" }).options[0]!;
+    expect(r.stays[0]!).toMatchObject({ meals: "breakfast", food_cents: r.stays[0]!.nights * 7500 });
+    expect(rankTrip(base, inputs).notes.some((n) => n.startsWith("No taxes-and-fees estimate"))).toBe(true);
   });
 
   it("alerts when the cheapest whole trip drops, once, after a baseline", async () => {

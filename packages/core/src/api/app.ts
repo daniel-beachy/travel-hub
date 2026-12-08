@@ -66,6 +66,10 @@ export function createApp(deps: AppDeps) {
       max_nights: q.max_nights ? Number(q.max_nights) : undefined,
       hotel: q.hotel || undefined,
       nonstop: q.nonstop === "1",
+      leave_from: q.leave_from || undefined,
+      leave_to: q.leave_to || undefined,
+      home_by: q.home_by || undefined,
+      sort: q.sort === "total" ? "total" : "per_night",
     };
     return c.json(await tripOverview(deps, c.req.param("id"), opts));
   });
