@@ -41,6 +41,8 @@ All free. Each provider sits behind one interface so a broken one can be swapped
 | Airbnb (M2) | `pyairbnb`, unofficial | Saved listings only. |
 | Offers (M2) | Recorded through MCP by Claude; page-change watch on the offer's page | Dive courses, fun dives, tours. |
 
+**Google's own signals (2026-12-12).** `py/th_py.py` runs `fli flights` and `stays search` exactly like their CLIs, but keeps what the libraries read from Google and then drop: Google Flights' typical price range, usual price and price history for the route and season (`price_insights`), and each hotel's "N% less than usual" badge (`deal_pct`, which `stays` declares but never parses), its nightly price with taxes and fees, and its Maps id. If anything in it fails it prints the library's own output unchanged.
+
 The unofficial libraries can break when Google or Airbnb change things. A failed check records an error on the watch and raises one alert after three failures in a row; it never deletes history.
 
 ## Data model
@@ -53,7 +55,8 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
 - `checks`: one row per run of a watch: `status`, `provider`, `error`, `series_count`, timings.
 - `observations`: one price for one **series** of a watch at one time. A watch can track many series; for a flight watch a series is `SEA-LIS-2030-05-04`, for a stay watch `hotel-key|2030-05-04|2030-05-11`. Columns: `watch_id`, `check_id`, `series`, `observed_at`, `price_cents` (null when nothing is available), `currency`, `detail` JSON (the best option's facts), `url`.
 - `series`: the latest, lowest and highest price per (watch, series), kept current on every observation so lists are fast.
-- `alerts`: `namespace`, `watch_id`, `series`, `kind` (`new_low`, `below_target`, `trip_best`, `watch_error`, later `summary`), `title`, `message`, `data` JSON, `created_at`, `notified_at`, `notify_error`, `dismissed_at`.
+- `series_targets` (2026-12-12): per-series tripwires: `watch_id`, `pattern` (an exact series or a `prefix*`), `target_cents`, `note`. An exact match beats the longest prefix, which beats the watch's own target.
+- `alerts`: `namespace`, `watch_id`, `series`, `kind` (`new_low`, `below_target`, `deal`, `trip_best`, `watch_error`, `agent_push`, later `summary`), `title`, `message`, `data` JSON, `created_at`, `notified_at`, `notify_error`, `push_skipped` (why it was recorded but deliberately not pushed), `dismissed_at`.
 - `settings`: key/value.
 
 **Travel layer (`packages/core`)**
@@ -71,6 +74,10 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
 - **Layovers (2026-12-08):** fares with a layover over 8 hours are skipped by default. A trip or a leg can set `max_layover_hours` (null for no limit); `search_flights` takes the same option.
   - `bag_fees`: per airline code, cents per traveler per flight for what the fare leaves out (e.g. a carry-on on a basic fare).
   - `alerts`: `min_drop_cents` and `min_drop_pct` for the trip's watches.
+  - `alerts.push` (2026-12-12): `all` (default) or `important`, which records new lows and deals without pushing them; only targets, `trip_best` and failing checks reach the phone.
+  - `alerts.deal_pct` (2026-12-12): how far under the usual price raises a `deal` alert (default 30; null turns deal alerts off).
+  - Per stay, `food_note`; per hotel in `hotels`, also `ground` (transfer cost each way for the party, overriding the stay's) and `daily_local_cents` with `daily_local_note` (a daily cost of staying there, e.g. taxis into town).
+- `hotel_profiles` (2026-12-12): research on one hotel, shared by every trip: `key`, `name`, `profile` JSON (`offerings`, `pros`, `cons`, `bed`, `location`, `notes`, `links`). Every hotel also gets links to Google Hotels photos, Google Maps and a TripAdvisor search, so photos and reviews are a click away.
 - Saving a trip creates or updates its watches: one `flight` watch per leg (every from × to × date as series) and one `stay` watch per stay (one search per possible check-in date).
 
 ## Checks and alerts
@@ -78,10 +85,13 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
 - `th check` runs every due watch (`next_check_at <= now`). launchd runs it every 30 minutes; a run that finds nothing due exits at once. launchd also runs it after the Mac wakes, so checks pause during sleep and catch up after.
 - Default intervals: flights every 6 hours, stays every 12 hours. Calls to Google are spaced out (about one a second).
 - **Rules,** per series after each check:
-  - `new_low`: below the series' previous low by at least `min_drop_cents` ($15) and `min_drop_pct` (3%). The first observation of a series never alerts.
-  - `below_target`: the watch has a target and the price crosses below it.
+  - `new_low`: below the series' previous low by at least `min_drop_cents` ($15) and `min_drop_pct` (3%). A series' first three prices are its baseline and never alert (2026-12-12; before, new dates entering a window pushed a burst of "new lows").
+  - `below_target`: the price crosses below the series' target (a series tripwire, else the watch's target). Tripwires fire on every series, including hotels off the shortlist.
+- **Deal ratings (2026-12-12):** every fare and hotel price is rated `great`, `good`, `typical` or `high` (or `unknown`), with `under_usual_pct` and a one-line reason. The basis, in order: Google's signal (the route's typical range for that time of year; a hotel's "less than usual"), the series' own history once it has 5 prices, then nearby dates (never "great" on nearby alone). Ratings show in `trip_overview`, `changes_since`, the dashboard and the text of new-low and target alerts.
+- **Deal alerts (2026-12-12):** after a check, any hotel that meets the stay's rating and star filters (shortlisted or not) and any fare at least `alerts.deal_pct` under its usual price raises a `deal` alert: the deepest per hotel or route, at most 5 per check, and not again within 7 days unless it drops further.
 - **Trip rule:** after a run that touched a trip, the trip is re-ranked. `trip_best` fires when the cheapest whole trip drops by the same thresholds, or when a different combination becomes the cheapest.
-- **Notify:** one ntfy push per run that summarizes every alert it raised (title, then a line per alert), so a run with ten new lows is one notification. The ntfy topic is random and kept in the Keychain. Pushes go to `https://ntfy.sh` unless `TH_NTFY_SERVER` says otherwise. Notifying never blocks recording: a failed push is kept on the alert and retried next run.
+- **Notify:** one ntfy push per run that summarizes every alert it raised (title, then a line per alert), so a run with ten new lows is one notification. The ntfy topic is random and kept in the Keychain. Pushes go to `https://ntfy.sh` unless `TH_NTFY_SERVER` says otherwise. Notifying never blocks recording: a failed push is kept on the alert and retried next run. Alerts with `push_skipped` set are never pushed.
+- **Agent pushes (2026-12-12):** `send_push` (MCP) and `th notify send` send one push written by Claude (for the daily deal-watch run) through the same ntfy topic, without the agent touching the Keychain. Each is recorded as an `agent_push` alert; at most 12 a day.
 
 ## Whole-trip ranking
 
@@ -90,7 +100,7 @@ For each trip, from the latest observation of every series:
 1. For every leg, the cheapest option per (from, to, date): total fare, airlines, stops, departure and arrival times.
 2. Every combination of one option per leg where each leg leaves on or after the previous one arrives. Across a stay, the next leg may leave from any airport the stay has a `ground` cost for; without a stay between them, it must leave from the airport the last one arrived at.
 3. Nights at each stay = next leg's departure date − previous leg's arrival date, kept within `min_nights`..`max_nights`. The stay's price is the cheapest shortlisted hotel (or the cheapest hotel meeting the rating and star filters) for that check-in and check-out: Google's nightly price × nights.
-4. Total = fares + bag fees (per airline, per traveler, per flight segment) + ground costs both ways + stays + `home_ground`.
+4. Total = fares + bag fees (per airline, per traveler, per flight segment) + ground costs both ways + stays + taxes + food + `home_ground`. Taxes use Google's nightly price with taxes where it gave one (`taxes_source: google`), else the stay's `tax_pct`. A hotel's own transfer and daily costs count when picking the stay's cheapest hotel.
 5. Sorted by total. The API and MCP return the top options with a full breakdown, plus the best total per departure date and origin (the trip's date grid).
 
 Missing prices make a combination incomplete; it is shown with what's missing rather than silently dropped from the grid.
@@ -100,17 +110,18 @@ Missing prices make a combination incomplete; it is shown with what's missing ra
 Over stdio (`th mcp`), registered once with `claude mcp add --scope user`. Results are JSON; money is cents.
 
 - **Live search (no watch needed):** `search_flights` (routes × dates, with stops and airline filters), `flight_dates` (cheapest fare per day across a window, for comparing dates), `compare_destinations` (cheapest fare per destination from one or more origins over a window), `search_stays` (a place and dates, with filters), `stay_details` (rooms and rates for one hotel), `find_airports`.
-- **Trips:** `list_trips`, `trip_overview` (spec, watches, latest prices, ranking), `save_trip` (create or update from a spec; creates its watches), `set_hotel_info` (meals and a note for one hotel), with ranking options on `trip_overview` (leave and home days, sort, a specific hotel, origins, nonstop).
-- **Watches:** `list_watches` (every watch with latest, low and target), `price_history`, `set_target`, `pause_watch`, `check_now`.
-- **Alerts:** `list_alerts`, `dismiss_alert`, `notify_test`.
+- **Trips:** `list_trips`, `trip_overview` (spec, watches, latest prices with deal ratings, ranking, shortlisted hotels with profiles and links, `deals_off_shortlist`), `save_trip` (create or update from a spec; creates its watches), `set_hotel_info` (a hotel's profile: offerings, pros, cons, bed, location, notes, links; and per trip and stay: meals, a note, transfers, daily costs), with ranking options on `trip_overview` (leave and home days, sort, a specific hotel, origins, nonstop).
+- **Watches:** `list_watches` (every watch with latest, low, target and series tripwires), `price_history`, `set_target` (a watch's target, or a tripwire on one series or a `prefix*`, with a note), `pause_watch`, `check_now`.
+- **Watching for Claude:** `changes_since` (everything the watches recorded since a time: new lows, moves, new and gone prices, top deals, alerts, with hotel cards), also `th changes --since`; `send_push`, also `th notify send`.
+- **Alerts:** `list_alerts` (with `pushed` and `push_skipped`), `dismiss_alert`, `notify_test`.
 
 ## Dashboard
 
 Local at `http://127.0.0.1:5210`, and in a Mac window (`Travel Hub.app`, one Swift file like Finance Hub's). Light and dark mode, phone widths too.
 
-- **Trips:** each trip's cheapest options, with the breakdown; the date grid (total by departure date and origin); each leg's latest prices per date; the stays comparison (hotel × check-in date); recent alerts.
+- **Trips:** each trip's cheapest options, with the breakdown, deal marks and photo and map links for each hotel; the date grid (total by departure date and origin); each leg's latest prices per date; the stays comparison (hotel × check-in date, coloured by deal rating, with a details row per hotel: links and saved research); fares coloured the same way; recent alerts.
 - **Watches:** every watch across all kinds, with last check, latest, low, target and errors. Opens a price-history chart per series.
-- **Alerts:** newest first, dismissable.
+- **Alerts:** newest first, dismissable; says when an alert was held back from the phone and why.
 - **Settings:** ntfy setup (topic, subscribe link, test push), schedule status, Python helper status.
 
 ## Milestones

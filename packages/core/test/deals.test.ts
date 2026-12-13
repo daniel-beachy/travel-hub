@@ -91,7 +91,7 @@ describe("Google signals and deal alerts", () => {
     let run = await checkAndNotify(deps);
     // Fancy Resort isn't shortlisted but meets min_rating 4; Cheap Inn (3.2) doesn't.
     expect(run.deal_alerts.map((a) => a.title)).toEqual([expect.stringMatching(/^Deal: Fancy Resort, /)]);
-    expect(run.deal_alerts[0]!.message).toMatch(/Google says 40% less than usual .*\(not shortlisted\)/);
+    expect(run.deal_alerts[0]!.message).toMatch(/Google says 40% less than usual .*\(off the shortlist\)/);
     expect(pushes.at(-1)!.title).toMatch(/^Deal: Fancy Resort/);
     advance(13);
     run = await checkAndNotify(deps);

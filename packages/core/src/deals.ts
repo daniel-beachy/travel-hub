@@ -1,5 +1,5 @@
 import { formatMoney, type SqlDriver } from "@travel-hub/watch";
-import { addDays } from "./dates.ts";
+import { addDays, shortDate } from "./dates.ts";
 import type { FlightInsights } from "./providers/flights.ts";
 
 /**
@@ -224,7 +224,7 @@ export function rateFare(
     history: histories.get(fare.series),
     nearby: sameWatch
       .filter((f) => f.from === fare.from && f.to === fare.to && f.date !== fare.date && f.date >= lo && f.date <= hi && f.price_cents !== null)
-      .map((f) => ({ label: f.date, price_cents: f.price_cents! })),
+      .map((f) => ({ label: shortDate(f.date), price_cents: f.price_cents! })),
   });
 }
 
@@ -242,8 +242,9 @@ export function rateStay(
     subject: "hotel",
     google: typeof stay.deal_pct === "number" ? { kind: "pct", pct_below_usual: stay.deal_pct } : null,
     history,
-    nearby: otherCheckIns.filter((o) => o.check_in !== stay.check_in && o.nightly_cents !== null).map((o) => ({ label: `check-in ${o.check_in}`, price_cents: o.nightly_cents! })),
+    nearby: otherCheckIns.filter((o) => o.check_in !== stay.check_in && o.nightly_cents !== null).map((o) => ({ label: `checking in ${shortDate(o.check_in)}`, price_cents: o.nightly_cents! })),
   });
 }
 
 export const VERDICT_RANK: Record<DealVerdict, number> = { great: 3, good: 2, typical: 1, unknown: 0, high: -1 };
+

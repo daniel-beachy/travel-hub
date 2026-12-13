@@ -82,7 +82,7 @@ export async function afterChecks(db: SqlDriver, touched: Watch[], runAlerts: Al
           series: row.series,
           group: s.key,
           title: `Deal: ${o.name}, ${shortDate(s.check_in)} (${o.nights} nights)`,
-          message: `${r.summary}. ${formatMoney(row.last_price_cents, o.currency)} for ${o.nights} nights${shortlisted ? "" : " (not shortlisted)"}.`,
+          message: `${r.summary}. ${formatMoney(row.last_price_cents, o.currency)} for ${o.nights} nights${shortlisted ? "" : " (off the shortlist)"}.`,
           rating: r,
           price_cents: r.price_cents,
           url: row.last_url,

@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { AlertList } from "../components/AlertList.tsx";
 import { CheckNowButton } from "../components/CheckNow.tsx";
+import { DealMark, dealWorthShowing, HotelLinks, HotelProfileView } from "../components/Deal.tsx";
 import { ExternalIcon } from "../components/icons.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
 import { ago, clock, day, dayShort, daysIn, duration, money, plural, stopsLabel, tripRange } from "../lib/format.ts";
@@ -11,6 +12,8 @@ import { useGet } from "../lib/hooks.ts";
 type Overview = TripOverview;
 type Spec = Overview["trip"]["spec"];
 type Meals = RankedTrip["stays"][number]["meals"];
+type HotelRow = TripOverview["stays"][number]["hotels"][number];
+type HotelLookup = Map<string, HotelRow>;
 
 const MEALS_LABEL: Record<Meals, string> = { all_inclusive: "All-inclusive", breakfast: "Breakfast included", none: "Room only", unknown: "Meals not checked" };
 
@@ -57,6 +60,7 @@ export function Trip() {
   // The last flight can land the day after it leaves.
   const homeDays = daysIn(lastLeg.dates.from, addDay(lastLeg.dates.to));
   const filtered = !!(leaveFrom || leaveTo || homeBy || from || nonstop);
+  const hotels: HotelLookup = new Map(stays.flatMap((s) => s.hotels.map((h) => [h.key, h] as const)));
 
   return (
     <>
@@ -152,7 +156,7 @@ export function Trip() {
           ) : (
             <ol className="divide-y divide-line-soft">
               {options.map((g, i) => (
-                <RankedRow key={g.r.key} r={g.r} origins={g.origins} rank={i + 1} spec={trip.spec} sort={sort} />
+                <RankedRow key={g.r.key} r={g.r} origins={g.origins} rank={i + 1} spec={trip.spec} sort={sort} hotels={hotels} />
               ))}
             </ol>
           )}
@@ -250,7 +254,7 @@ function placesText(nights: number, places: RankedTrip["places"]): string {
 
 const ROW = "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 text-[13px] sm:grid-cols-[7.5rem_minmax(0,1fr)_auto]";
 
-function RankedRow({ r, origins, rank, spec, sort }: { r: RankedTrip; origins: string[]; rank: number; spec: Spec; sort: "per_night" | "total" }) {
+function RankedRow({ r, origins, rank, spec, sort, hotels }: { r: RankedTrip; origins: string[]; rank: number; spec: Spec; sort: "per_night" | "total"; hotels: HotelLookup }) {
   const b = r.breakdown;
   const parts = [
     ["Flights", b.fares],
@@ -314,7 +318,7 @@ function RankedRow({ r, origins, rank, spec, sort }: { r: RankedTrip; origins: s
                   )}
                 </div>
               </div>
-              {stay && <StayLines s={stay} spec={spec.stays.find((x) => x.id === stay.stay_id)} />}
+              {stay && <StayLines s={stay} spec={spec.stays.find((x) => x.id === stay.stay_id)} row={hotels.get(stay.hotel.key)} />}
               {place && (
                 <div className={ROW}>
                   <div className="text-muted max-sm:col-span-2">
@@ -337,7 +341,8 @@ function RankedRow({ r, origins, rank, spec, sort }: { r: RankedTrip; origins: s
   );
 }
 
-function StayLines({ s, spec }: { s: RankedTrip["stays"][number]; spec?: Spec["stays"][number] }) {
+function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Spec["stays"][number]; row?: HotelRow }) {
+  const deal = row?.prices[s.check_in]?.deal;
   const tin = s.transfers.find((t) => t.way === "in");
   const tout = s.transfers.find((t) => t.way === "out");
   const sub = (label: string, text: ReactNode, cents: number, key: string) => (
@@ -367,10 +372,22 @@ function StayLines({ s, spec }: { s: RankedTrip["stays"][number]; spec?: Spec["s
           <span className={`chip ml-1.5 align-middle text-[11px] ${s.meals === "unknown" ? "text-faint" : ""}`} title={s.meals_note ?? (s.meals === "unknown" ? "Not researched yet; counted as room only" : undefined)}>
             {MEALS_LABEL[s.meals]}
           </span>
+          {(dealWorthShowing(deal) || row) && (
+            <span className="ml-2 inline-flex flex-wrap items-baseline gap-x-2.5 align-middle text-[12px]">
+              <DealMark deal={deal} />
+              {row && <HotelLinks links={row.links} only={["google_photos", "google_maps"]} />}
+            </span>
+          )}
         </div>
         <div className="num text-right">{money(s.hotel.total_cents)}</div>
       </div>
-      {s.taxes_cents > 0 && sub("Taxes & fees", `Estimated at ${spec?.tax_pct ?? "?"}% of the hotel price${spec?.tax_note ? ` (${spec.tax_note})` : ""}`, s.taxes_cents, "tax")}
+      {s.taxes_cents > 0 &&
+        sub(
+          "Taxes & fees",
+          s.taxes_source === "google" ? "From Google's price with taxes" : `Estimated at ${spec?.tax_pct ?? "?"}% of the hotel price${spec?.tax_note ? ` (${spec.tax_note})` : ""}`,
+          s.taxes_cents,
+          "tax",
+        )}
       {s.food_cents > 0 && sub("Food", `Estimated ${money(spec?.food_per_day_cents ?? 0)} a day${s.meals === "breakfast" ? " less breakfast" : ""}; ${s.meals === "unknown" ? "meals not checked yet" : "not included in the rate"}`, s.food_cents, "food")}
       {tout && sub("Getting back", <>{s.label} → {tout.airport}{tout.note ? `: ${tout.note}` : ""}</>, tout.cents, "out")}
     </div>
@@ -476,6 +493,11 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
                         {f.best_nonstop && f.best_nonstop.price_cents !== f.price_cents && (
                           <div className="num text-[11px] whitespace-nowrap text-faint">nonstop {money(f.best_nonstop.price_cents)}</div>
                         )}
+                        {dealWorthShowing(f.deal) && (
+                          <div>
+                            <DealMark deal={f.deal} short />
+                          </div>
+                        )}
                       </td>
                     );
                   })}
@@ -483,15 +505,19 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
               ))}
             </tbody>
           </table>
+          {fares.some((f) => dealWorthShowing(f.deal)) && <p className="mt-2 text-[12px] text-muted">Great, good and high compare each fare with Google's usual range for that route and time of year, or with its own price history; hover for the reason.</p>}
         </div>
       )}
     </Card>
   );
 }
 
+const isDeal = (d: { verdict: string } | null | undefined) => d?.verdict === "great" || d?.verdict === "good";
+
 function StayTable({ stay, spec }: { stay: TripOverview["stays"][number]; spec?: Spec["stays"][number] }) {
   const meals = (h: { key: string; name: string }): Meals => spec?.hotels?.[h.key]?.meals ?? (/all[\s-]*inclusive/i.test(h.name) ? "all_inclusive" : "unknown");
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   const shown = all ? stay.hotels : stay.hotels.filter((h, i) => h.shortlisted || i < 8);
   return (
     <Card
@@ -524,7 +550,7 @@ function StayTable({ stay, spec }: { stay: TripOverview["stays"][number]; spec?:
                 </tr>
               </thead>
               <tbody>
-                {shown.map((h) => (
+                {shown.flatMap((h) => [
                   <tr key={h.key} className="border-t border-line-soft">
                     <td className="sticky left-0 z-10 w-[45vw] max-w-[260px] bg-panel py-1.5 pr-3 sm:w-auto">
                       <div className="line-clamp-2" title={h.name}>
@@ -538,23 +564,55 @@ function StayTable({ stay, spec }: { stay: TripOverview["stays"][number]; spec?:
                       <div className="text-[11px] text-muted">
                         {[h.stars ? `${h.stars}-star` : null, h.rating ? `${h.rating.toFixed(1)} rating` : null, h.reviews ? `${h.reviews.toLocaleString()} reviews` : null, meals(h) !== "unknown" ? MEALS_LABEL[meals(h)].toLowerCase() : null].filter(Boolean).join(" · ")}
                       </div>
+                      <div className="flex flex-wrap items-center gap-x-4 text-[11.5px] sm:gap-x-2.5">
+                        <HotelLinks links={h.links} only={["google_photos"]} />
+                        <button type="button" className="tap text-accent hover:underline" aria-expanded={open === h.key} aria-controls={`hotel-${h.key}`} onClick={() => setOpen((o) => (o === h.key ? null : h.key))}>
+                          {open === h.key ? "Hide details" : h.profile ? "Details & notes" : "Details"}
+                        </button>
+                      </div>
                     </td>
                     {stay.check_ins.map((d) => {
                       const p = h.prices[d];
+                      const deal = dealWorthShowing(p?.deal) ? p!.deal! : null;
+                      const tone = !deal ? "" : deal.verdict === "great" ? "rounded bg-good-wash px-1 font-semibold text-good" : deal.verdict === "good" ? "text-good" : "text-alert";
+                      const title = p?.nightly_cents ? [deal?.summary ?? p.deal?.summary, p.nightly_with_taxes_cents ? `${money(p.nightly_with_taxes_cents)}/night with taxes and fees` : null].filter(Boolean).join(" · ") : undefined;
                       return (
-                        <td key={d} className="num py-1.5 pr-2 text-right">
-                          {p?.nightly_cents ? money(p.nightly_cents) : <span className="text-faint">—</span>}
+                        <td key={d} className="num py-1.5 pr-2 text-right" title={title || undefined}>
+                          {p?.nightly_cents ? <span className={tone}>{money(p.nightly_cents)}</span> : <span className="text-faint">—</span>}
+                          {deal && <span className="sr-only"> ({deal.verdict})</span>}
                         </td>
                       );
                     })}
-                  </tr>
-                ))}
+                  </tr>,
+                  open === h.key ? (
+                    <tr key={`${h.key}-details`} id={`hotel-${h.key}`}>
+                      <td colSpan={stay.check_ins.length + 1} className="bg-accent-wash/40 px-3 py-2.5">
+                        <div className="sticky left-3 grid gap-2 break-words whitespace-normal max-sm:w-[calc(100vw-4.5rem)] sm:max-w-[46rem]">
+                          <HotelLinks links={h.links} />
+                          <HotelProfileView profile={h.profile} note={spec?.hotels?.[h.key]?.note} />
+                          {stay.check_ins.some((d) => isDeal(h.prices[d]?.deal)) && (
+                            <ul className="text-[12px] text-muted">
+                              <li className="font-medium text-good">Deals</li>
+                              {stay.check_ins
+                                .filter((d) => isDeal(h.prices[d]?.deal))
+                                .map((d) => (
+                                  <li key={d}>
+                                    {dayShort(d)}: {h.prices[d]!.deal!.summary}
+                                  </li>
+                                ))}
+                            </ul>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ) : null,
+                ])}
               </tbody>
             </table>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-4 py-2.5 text-[12px] text-muted">
             <span>
-              Per night, usually before taxes and fees{spec?.tax_pct !== undefined ? ` (trips add an estimated ${spec.tax_pct}%)` : ""}. Columns are check-in days; nights follow from the next flight. ★ shortlisted hotels set the whole-trip price and alert on drops.
+              Per night before taxes, by check-in day. <span className="text-good">Green</span> is under the hotel's usual price (<span className="rounded bg-good-wash px-1 text-good">highlighted</span>: a great deal), <span className="text-alert">red</span> is high; hover a price, or open Details, for why. ★ shortlisted hotels set the whole-trip price; any hotel meeting the stay's filters can raise a deal alert.
             </span>
             {stay.hotels.length > shown.length || all ? (
               <button type="button" className="btn" onClick={() => setAll((a) => !a)}>
