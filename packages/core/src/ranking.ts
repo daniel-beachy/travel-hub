@@ -39,8 +39,8 @@ export interface RankedLeg {
 }
 
 export interface Transfer {
-  /** "in": airport to the stay; "out": the stay to the airport. */
-  way: "in" | "out";
+  /** "in": airport to the stay; "out": the stay to the airport; "daily": a cost every day of the stay (e.g. taxis to a dive shop). */
+  way: "in" | "out" | "daily";
   airport: string;
   cents: number;
   note?: string;
@@ -58,7 +58,10 @@ export interface RankedStay {
   meals: Meals | "unknown";
   meals_note?: string;
   taxes_cents: number;
+  /** "google": Google's price with taxes and fees; "estimate": the stay's tax_pct. */
+  taxes_source: "google" | "estimate";
   food_cents: number;
+  /** Transfers both ways plus any daily cost this hotel adds. */
   ground_cents: number;
   transfers: Transfer[];
   /** Other hotels that would fit the same nights, cheapest first (hotel, taxes and food). */
@@ -134,14 +137,35 @@ export function mealsFor(stay: StaySpec, h: Pick<StayOption, "key" | "name">): M
   return stay.hotels?.[h.key]?.meals ?? (/all[\s-]*inclusive/i.test(h.name) ? "all_inclusive" : "unknown");
 }
 
-/** Hotel price plus estimated taxes and food for these nights. */
-export function stayCosts(stay: StaySpec, h: StayOption): { meals: Meals | "unknown"; taxes: number; food: number; all_in: number } {
+/** Transfers for one hotel between these airports: the hotel's own cost where set, else the stay's. */
+export function hotelTransfers(stay: StaySpec, key: string, nights: number, inAirport: string | null, outAirport: string | null): Transfer[] {
+  const own = stay.hotels?.[key];
+  const cost = (ap: string) => own?.ground?.[ap] ?? stay.ground[ap];
+  const out: Transfer[] = [];
+  if (inAirport && cost(inAirport) !== undefined) out.push({ way: "in", airport: inAirport, cents: cost(inAirport)!, note: stay.ground_notes?.[inAirport] });
+  if (outAirport && cost(outAirport) !== undefined) out.push({ way: "out", airport: outAirport, cents: cost(outAirport)!, note: stay.ground_notes?.[outAirport] });
+  if (own?.daily_local_cents) out.push({ way: "daily", airport: "", cents: own.daily_local_cents * nights, note: own.daily_local_note ?? `${nights} days` });
+  return out;
+}
+
+/**
+ * Hotel price plus taxes, food and transfers for these nights. Taxes are Google's
+ * (its price with taxes and fees) when it gave one, else the stay's tax_pct.
+ */
+export function stayCosts(
+  stay: StaySpec,
+  h: StayOption,
+  airports: { in: string | null; out: string | null } = { in: null, out: null },
+): { meals: Meals | "unknown"; taxes: number; taxes_source: "google" | "estimate"; food: number; transfers: Transfer[]; ground: number; all_in: number } {
   const meals = mealsFor(stay, h);
   const total = h.total_cents ?? 0;
-  const taxes = Math.round((total * (stay.tax_pct ?? 0)) / 100);
+  const withTaxes = h.nightly_with_taxes_cents && h.nightly_cents && h.nightly_with_taxes_cents >= h.nightly_cents ? h.nightly_with_taxes_cents : null;
+  const taxes = withTaxes ? (withTaxes - h.nightly_cents!) * h.nights : Math.round((total * (stay.tax_pct ?? 0)) / 100);
   const share = meals === "all_inclusive" ? 0 : meals === "breakfast" ? 0.75 : 1;
   const food = Math.round((stay.food_per_day_cents ?? 0) * h.nights * share);
-  return { meals, taxes, food, all_in: total + taxes + food };
+  const transfers = hotelTransfers(stay, h.key, h.nights, airports.in, airports.out);
+  const ground = transfers.reduce((s, t) => s + t.cents, 0);
+  return { meals, taxes, taxes_source: withTaxes ? "google" : "estimate", food, transfers, ground, all_in: total + taxes + food + ground };
 }
 
 const landed = (l: RankedLeg) => l.option.arrive.slice(0, 10);
@@ -227,11 +251,8 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
           if (nights < minN || nights > maxN) continue;
           const hotels = (inputs.stays.get(stay.id)?.get(`${arrival}|${f.date}`) ?? []).filter((h) => hotelOk(h, stay, opts));
           if (hotels.length === 0) continue;
-          const sorted = hotels.map((h) => ({ h, c: stayCosts(stay, h) })).sort((a, b) => a.c.all_in - b.c.all_in);
+          const sorted = hotels.map((h) => ({ h, c: stayCosts(stay, h, { in: prev.to, out: f.from }) })).sort((a, b) => a.c.all_in - b.c.all_in);
           const { h: hotel, c } = sorted[0]!;
-          const transfers: Transfer[] = [];
-          if (ground[prev.to] !== undefined) transfers.push({ way: "in", airport: prev.to, cents: ground[prev.to]!, note: stay.ground_notes?.[prev.to] });
-          if (ground[f.from] !== undefined) transfers.push({ way: "out", airport: f.from, cents: ground[f.from]!, note: stay.ground_notes?.[f.from] });
           nextStays = [
             ...stays,
             {
@@ -245,9 +266,10 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
               meals: c.meals,
               meals_note: stay.hotels?.[hotel.key]?.note,
               taxes_cents: c.taxes,
+              taxes_source: c.taxes_source,
               food_cents: c.food,
-              ground_cents: (ground[prev.to] ?? 0) + (ground[f.from] ?? 0),
-              transfers,
+              ground_cents: c.ground,
+              transfers: c.transfers,
               alternatives: sorted.slice(1, 4).map(({ h: { key, name, total_cents, nightly_cents, rating, stars }, c: ac }) => ({ key, name, total_cents, nightly_cents, rating, stars, meals: ac.meals, all_in_cents: ac.all_in })),
             },
           ];
@@ -278,8 +300,8 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
   for (const stay of spec.stays) {
     if (!inputs.stays.get(stay.id)?.size) notes.push(`No hotel prices yet for ${stay.label}; whole-trip totals need them.`);
     else if (stay.shortlist?.length && !opts.hotel) notes.push(`${stay.label}: priced at the cheapest of ${stay.shortlist.length} shortlisted hotels, counting taxes and food.`);
-    if (stay.tax_pct === undefined) notes.push(`No taxes-and-fees estimate for ${stay.label}: hotel prices are Google's, usually before taxes.`);
-    else notes.push(`${stay.label} taxes and fees estimated at ${stay.tax_pct}% of the hotel price${stay.tax_note ? ` (${stay.tax_note})` : ""}.`);
+    if (stay.tax_pct === undefined) notes.push(`${stay.label}: taxes and fees are Google's where it gave a price with taxes; other hotels have no estimate (set tax_pct).`);
+    else notes.push(`${stay.label}: taxes and fees are Google's where it gave a price with taxes, else estimated at ${stay.tax_pct}% of the hotel price${stay.tax_note ? ` (${stay.tax_note})` : ""}.`);
     if (stay.food_per_day_cents === undefined) notes.push(`No food budget for ${stay.label}: meals aren't counted.`);
     const unknown = (stay.shortlist ?? []).filter((k) => !stay.hotels?.[k]?.meals);
     if (unknown.length && stay.food_per_day_cents !== undefined) notes.push(`${stay.label}: meal plans not checked for ${unknown.length} shortlisted hotel${unknown.length > 1 ? "s" : ""}, counted as room only unless the name says all-inclusive.`);

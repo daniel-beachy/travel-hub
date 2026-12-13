@@ -1,12 +1,14 @@
 import { addAlert } from "./alerts.ts";
 import { first, type SqlDriver } from "./driver.ts";
-import { evaluateSeries, formatMoney, type SeriesBefore } from "./rules.ts";
+import { evaluateSeries, formatMoney, type SeriesBefore, targetFor } from "./rules.ts";
 import { type Alert, DEFAULT_DROP, type DropRule, type Quote, type Watch } from "./types.ts";
+import { listSeriesTargets } from "./watches.ts";
 
 export function dropRuleFor(watch: Watch, fallback: DropRule = DEFAULT_DROP): DropRule {
   return {
     min_drop_cents: watch.min_drop_cents ?? fallback.min_drop_cents,
     min_drop_pct: watch.min_drop_pct ?? fallback.min_drop_pct,
+    min_history: fallback.min_history,
   };
 }
 
@@ -32,6 +34,7 @@ export async function recordQuotes(
     const check = await first<{ id: number }>(db, "SELECT last_insert_rowid() AS id");
     const checkId = check!.id;
     const rule = dropRuleFor(watch);
+    const targets = await listSeriesTargets(db, watch.id);
     const alerts: Alert[] = [];
     for (const q of run.quotes) {
       const before = await first<SeriesBefore & { label: string | null }>(
@@ -80,7 +83,10 @@ export async function recordQuotes(
         ],
       );
       const label = q.label ?? before?.label ?? q.series;
-      for (const hit of q.quiet ? [] : evaluateSeries(before, q.price_cents, watch.target_cents, rule)) {
+      const target = targetFor(q.series, targets, watch.target_cents);
+      // A quiet series (a hotel off the shortlist) still trips a target set on it specifically.
+      const hits = evaluateSeries(before, q.price_cents, target?.target_cents ?? null, rule).filter((h) => !q.quiet || (h.kind === "below_target" && target?.series_specific));
+      for (const hit of hits) {
         if (hit.kind === "new_low") {
           alerts.push(
             await addAlert(
@@ -109,8 +115,8 @@ export async function recordQuotes(
                 owner_ref: watch.owner_ref,
                 kind: "below_target",
                 title: `Under target: ${label}`,
-                message: `${formatMoney(hit.price_cents, q.currency)} (target ${formatMoney(hit.target_cents, q.currency)})`,
-                data: { ...hit, url: q.url ?? null, watch_label: watch.label },
+                message: `${formatMoney(hit.price_cents, q.currency)} (target ${formatMoney(hit.target_cents, q.currency)}${target?.note ? `: ${target.note}` : ""})`,
+                data: { ...hit, url: q.url ?? null, watch_label: watch.label, target_note: target?.note ?? null, series_target: target?.series_specific ?? false },
               },
               now,
             ),

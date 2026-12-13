@@ -14,7 +14,13 @@ export interface StayOption {
   rating: number | null;
   reviews: number | null;
   amenities: string[];
+  /** Google's "N% less than usual" for these dates (negative: more than usual). Null when Google shows no badge. */
   deal_pct: number | null;
+  /** Google's nightly price with taxes and fees, when it sent one. */
+  nightly_with_taxes_cents?: number | null;
+  /** Google's place ids, for map links. */
+  fid?: string | null;
+  kgmid?: string | null;
   latitude: number | null;
   longitude: number | null;
   check_in: string;
@@ -48,6 +54,9 @@ interface StaysHotel {
   review_count?: number | null;
   amenities?: string[];
   deal_pct?: number | null;
+  display_price_with_taxes?: number | null;
+  fid?: string | null;
+  kgmid?: string | null;
   latitude?: number | null;
   longitude?: number | null;
 }
@@ -67,6 +76,9 @@ function toOption(h: StaysHotel, check_in: string, check_out: string, currency: 
     reviews: h.review_count ?? null,
     amenities: h.amenities ?? [],
     deal_pct: h.deal_pct ?? null,
+    nightly_with_taxes_cents: typeof h.display_price_with_taxes === "number" ? Math.round(h.display_price_with_taxes * 100) : null,
+    fid: h.fid ?? null,
+    kgmid: h.kgmid ?? null,
     latitude: h.latitude ?? null,
     longitude: h.longitude ?? null,
     check_in,
@@ -75,8 +87,11 @@ function toOption(h: StaysHotel, check_in: string, check_out: string, currency: 
 }
 
 export function parseStays(json: unknown, check_in: string, check_out: string, currency = "USD"): StayOption[] {
-  const data = json as { success?: boolean; hotels?: StaysHotel[]; hotel?: StaysHotel; error?: string };
-  if (!data || data.success === false) throw new Error(`stays: ${data?.error ?? "search failed"}`);
+  const data = json as { success?: boolean; hotels?: StaysHotel[]; hotel?: StaysHotel; error?: string | { type?: string; message?: string } };
+  if (!data || data.success === false) {
+    const e = data?.error;
+    throw new Error(`stays: ${typeof e === "string" ? e : (e?.message ?? e?.type ?? "search failed")}`);
+  }
   const hotels = data.hotels ?? (data.hotel ? [data.hotel] : []);
   return hotels.filter((h) => h?.entity_key && h.name).map((h) => toOption(h, check_in, check_out, currency));
 }

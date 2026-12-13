@@ -1,6 +1,6 @@
 import { first, type SqlDriver, type SqlValue } from "./driver.ts";
 import { InvalidInput, NotFound } from "./errors.ts";
-import type { SeriesRow, Watch } from "./types.ts";
+import type { SeriesRow, SeriesTarget, Watch } from "./types.ts";
 
 interface WatchDbRow extends Omit<Watch, "params" | "active"> {
   params: string;
@@ -107,6 +107,30 @@ export async function setTarget(db: SqlDriver, id: number, targetCents: number |
   await getWatch(db, id);
   await db.run("UPDATE watches SET target_cents = ?, updated_at = ? WHERE id = ?", [targetCents, now.toISOString(), id]);
   return getWatch(db, id);
+}
+
+/**
+ * Set, change or clear (target_cents null) a target on one series of a watch,
+ * or on every series matching a pattern ending in "*" (e.g. "PDX-CUN-*").
+ */
+export async function setSeriesTarget(db: SqlDriver, watchId: number, pattern: string, targetCents: number | null, note: string | null, now: Date): Promise<SeriesTarget[]> {
+  await getWatch(db, watchId);
+  const p = pattern.trim();
+  if (!p || p === "*") throw new InvalidInput("series must name a series, or a prefix ending in * (use the watch target for every series)");
+  if (targetCents === null) await db.run("DELETE FROM series_targets WHERE watch_id = ? AND pattern = ?", [watchId, p]);
+  else
+    await db.run(
+      `INSERT INTO series_targets (watch_id, pattern, target_cents, note, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(watch_id, pattern) DO UPDATE SET target_cents = excluded.target_cents, note = excluded.note`,
+      [watchId, p, targetCents, note, now.toISOString()],
+    );
+  return listSeriesTargets(db, watchId);
+}
+
+export async function listSeriesTargets(db: SqlDriver, watchId?: number): Promise<SeriesTarget[]> {
+  return watchId === undefined
+    ? db.all<SeriesTarget>("SELECT * FROM series_targets ORDER BY watch_id, pattern")
+    : db.all<SeriesTarget>("SELECT * FROM series_targets WHERE watch_id = ? ORDER BY pattern", [watchId]);
 }
 
 export async function setActive(db: SqlDriver, id: number, active: boolean, now: Date): Promise<Watch> {

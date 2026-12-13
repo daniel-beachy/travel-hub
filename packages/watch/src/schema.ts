@@ -91,4 +91,18 @@ CREATE TABLE settings (
 );
 `,
   },
+  {
+    id: "watch:0002_series_targets",
+    sql: `
+CREATE TABLE series_targets (
+  watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+  pattern TEXT NOT NULL,
+  target_cents INTEGER NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (watch_id, pattern)
+);
+ALTER TABLE alerts ADD COLUMN push_skipped TEXT;
+`,
+  },
 ];

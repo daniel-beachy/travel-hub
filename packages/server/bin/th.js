@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import { main } from "../src/cli.ts";
 
+// Let stdout drain before exiting: process.exit() cuts piped output at 64 KB.
+const exit = (code) => process.stdout.write("", () => process.exit(code));
+
 main(process.argv.slice(2)).then(
-  (code) => process.exit(code ?? 0),
+  (code) => exit(code ?? 0),
   (err) => {
     console.error(err instanceof Error ? err.message : err);
-    process.exit(1);
+    exit(1);
   },
 );

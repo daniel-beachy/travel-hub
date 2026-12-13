@@ -1,4 +1,5 @@
 import { type Alert, InvalidInput, type ProviderRegistry, type RunResult, runChecks, sendPendingAlerts } from "@travel-hub/watch";
+import { afterChecks } from "./dealAlerts.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { flightProvider } from "./providers/flights.ts";
 import { stayProvider } from "./providers/stays.ts";
@@ -10,6 +11,8 @@ export function providers(deps: Deps): ProviderRegistry {
 
 export interface CheckRun extends RunResult {
   trip_alerts: Alert[];
+  /** Hotels and fares far under their usual price (any hotel meeting the stay's filters, not only the shortlist). */
+  deal_alerts: Alert[];
   push: { sent: number; error?: string };
 }
 
@@ -34,6 +37,7 @@ async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Pro
     const a = await updateTripBest(deps.db, trip, deps.now());
     if (a) trip_alerts.push(a);
   }
+  const deal_alerts = await afterChecks(deps.db, result.touched, result.alerts, deps.now());
   const push = await sendPendingAlerts(deps.db, deps.notifier, deps.now());
-  return { ...result, trip_alerts, push };
+  return { ...result, trip_alerts, deal_alerts, push };
 }

@@ -23,6 +23,31 @@ export const MEALS: Meals[] = ["all_inclusive", "breakfast", "none"];
 export interface HotelInfo {
   meals?: Meals;
   note?: string;
+  /** This hotel's own transfer cost per airport, each way, for the party; replaces the stay's `ground` for that airport (e.g. a resort far from town). */
+  ground?: Record<string, number>;
+  /** A daily cost this hotel adds for the party, e.g. taxis to an off-site dive shop. */
+  daily_local_cents?: number;
+  daily_local_note?: string;
+}
+
+/** "all": push every alert. "important": push only targets, whole-trip changes and failing checks; new lows and deals are kept for Claude and the dashboard. */
+export type PushMode = "all" | "important";
+export const PUSH_MODES: PushMode[] = ["all", "important"];
+
+/** Default "deal" alert: any hotel or fare this far under its usual price (Google's, or its own history). */
+export const DEFAULT_DEAL_PCT = 30;
+
+export interface TripAlerts {
+  min_drop_cents?: number;
+  min_drop_pct?: number;
+  /** Which alerts reach the phone (default "all"). */
+  push?: PushMode;
+  /**
+   * Alert when any hotel that meets the stay's filters (shortlisted or not) or any fare is at least this % under
+   * its usual price: Google's "less than usual" for hotels, Google's typical range for fares, else its own median.
+   * Default 30; null turns deal alerts off.
+   */
+  deal_pct?: number | null;
 }
 
 export interface StaySpec {
@@ -49,6 +74,7 @@ export interface StaySpec {
   tax_note?: string;
   /** Food for the whole party per day at hotels whose rate doesn't include meals. Breakfast-only hotels count 75% of it. */
   food_per_day_cents?: number;
+  food_note?: string;
   /** By hotel key: what the rate includes, from research. */
   hotels?: Record<string, HotelInfo>;
 }
@@ -69,7 +95,7 @@ export interface TripSpec {
   gap_notes?: Record<string, string>;
   /** Per leg id: the place name for the nights after that leg when there's no stay (e.g. "Porto"). */
   gap_places?: Record<string, string>;
-  alerts?: { min_drop_cents?: number; min_drop_pct?: number };
+  alerts?: TripAlerts;
   /** Check intervals in minutes. */
   intervals?: { flights?: number; stays?: number };
 }
@@ -167,7 +193,17 @@ export function validateSpec(input: unknown): TripSpec {
     const hotels: Record<string, HotelInfo> = {};
     for (const [key, h] of Object.entries(st.hotels ?? {})) {
       if (h?.meals !== undefined && !MEALS.includes(h.meals)) fail(`stays[${i}].hotels.${key}.meals must be one of ${MEALS.join(", ")}`);
-      hotels[key] = { meals: h?.meals, note: typeof h?.note === "string" ? h.note : undefined };
+      const info: HotelInfo = { meals: h?.meals, note: typeof h?.note === "string" ? h.note : undefined };
+      if (h?.ground !== undefined) {
+        info.ground = {};
+        for (const [ap, v] of Object.entries(h.ground ?? {})) {
+          if (!AIRPORT.test(ap)) fail(`stays[${i}].hotels.${key}.ground keys must be airport codes`);
+          info.ground[ap] = cents(v, `stays[${i}].hotels.${key}.ground.${ap}`);
+        }
+      }
+      if (h?.daily_local_cents !== undefined) info.daily_local_cents = cents(h.daily_local_cents, `stays[${i}].hotels.${key}.daily_local_cents`);
+      if (typeof h?.daily_local_note === "string") info.daily_local_note = h.daily_local_note;
+      hotels[key] = info;
     }
     return {
       id: st.id,
@@ -186,6 +222,7 @@ export function validateSpec(input: unknown): TripSpec {
       tax_pct: st.tax_pct,
       tax_note: st.tax_note,
       food_per_day_cents: st.food_per_day_cents === undefined ? undefined : cents(st.food_per_day_cents, `stays[${i}].food_per_day_cents`),
+      food_note: typeof st.food_note === "string" ? st.food_note : undefined,
       hotels,
     };
   });
@@ -210,10 +247,34 @@ export function validateSpec(input: unknown): TripSpec {
     max_layover_hours: s.max_layover_hours === undefined ? undefined : layoverHours(s.max_layover_hours, "max_layover_hours"),
     gap_notes: s.gap_notes && typeof s.gap_notes === "object" ? Object.fromEntries(Object.entries(s.gap_notes).filter(([, v]) => typeof v === "string")) : undefined,
     gap_places: s.gap_places && typeof s.gap_places === "object" ? Object.fromEntries(Object.entries(s.gap_places).filter(([, v]) => typeof v === "string")) : undefined,
-    alerts: s.alerts,
+    alerts: validateAlerts(s.alerts),
     intervals: { flights: s.intervals?.flights ?? 360, stays: s.intervals?.stays ?? 720 },
   };
 }
+
+function validateAlerts(a: unknown): TripAlerts | undefined {
+  if (a === undefined || a === null) return undefined;
+  if (typeof a !== "object") fail("alerts must be an object");
+  const x = a as TripAlerts;
+  const out: TripAlerts = {};
+  if (x.min_drop_cents !== undefined) out.min_drop_cents = cents(x.min_drop_cents, "alerts.min_drop_cents");
+  if (x.min_drop_pct !== undefined) {
+    if (typeof x.min_drop_pct !== "number" || x.min_drop_pct < 0 || x.min_drop_pct > 90) fail("alerts.min_drop_pct must be a percent from 0 to 90");
+    out.min_drop_pct = x.min_drop_pct;
+  }
+  if (x.push !== undefined) {
+    if (!PUSH_MODES.includes(x.push)) fail(`alerts.push must be one of ${PUSH_MODES.join(", ")}`);
+    out.push = x.push;
+  }
+  if (x.deal_pct !== undefined) {
+    if (x.deal_pct !== null && (typeof x.deal_pct !== "number" || x.deal_pct < 5 || x.deal_pct > 90)) fail("alerts.deal_pct must be a percent from 5 to 90, or null to turn deal alerts off");
+    out.deal_pct = x.deal_pct;
+  }
+  return out;
+}
+
+/** The trip's deal-alert threshold in percent, or null when off. */
+export const dealPct = (spec: TripSpec): number | null => (spec.alerts?.deal_pct === undefined ? DEFAULT_DEAL_PCT : spec.alerts.deal_pct);
 
 interface TripRow extends Omit<Trip, "spec"> {
   spec: string;

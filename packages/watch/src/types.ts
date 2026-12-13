@@ -60,7 +60,7 @@ export interface SeriesRow {
   observations: number;
 }
 
-export type AlertKind = "new_low" | "below_target" | "trip_best" | "watch_error" | "summary";
+export type AlertKind = "new_low" | "below_target" | "deal" | "trip_best" | "watch_error" | "summary" | "agent_push";
 
 export interface Alert {
   id: number;
@@ -76,6 +76,8 @@ export interface Alert {
   notified_at: string | null;
   notify_error: string | null;
   dismissed_at: string | null;
+  /** Why this alert was recorded but deliberately not pushed (e.g. the trip pushes only targets). */
+  push_skipped: string | null;
 }
 
 export interface NewAlert {
@@ -98,6 +100,20 @@ export interface Notifier {
 export interface DropRule {
   min_drop_cents: number;
   min_drop_pct: number;
+  /** A series needs this many earlier prices before a drop counts as a new low (its first prices are a baseline, not news). */
+  min_history?: number;
 }
 
-export const DEFAULT_DROP: DropRule = { min_drop_cents: 1500, min_drop_pct: 3 };
+/** Prices a series needs before its low means anything (2026-12-12: new series pushed ten "new lows" in one night). */
+export const MIN_HISTORY_FOR_LOW = 3;
+
+export const DEFAULT_DROP: DropRule = { min_drop_cents: 1500, min_drop_pct: 3, min_history: MIN_HISTORY_FOR_LOW };
+
+/** A target on one series, or on every series matching a prefix ending in "*". */
+export interface SeriesTarget {
+  watch_id: number;
+  pattern: string;
+  target_cents: number;
+  note: string | null;
+  created_at: string;
+}

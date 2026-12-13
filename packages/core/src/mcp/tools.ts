@@ -4,19 +4,26 @@ import {
   InvalidInput,
   listAlerts,
   listSeries,
+  listSeriesTargets,
   listWatches,
   seriesHistory,
   setActive,
+  setSeriesTarget,
   setTarget,
 } from "@travel-hub/watch";
+import { changesSince } from "../changes.ts";
 import { type CheckRun, checkAndNotify } from "../check.ts";
 import { isDate, shortDate } from "../dates.ts";
+import { type DealRating, rateDeal } from "../deals.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
-import { tripOverview } from "../overview.ts";
-import { DEFAULT_MAX_LAYOVER_HOURS, type FlightOption, flightDates, layoverOk, layovers, type MaxStops, searchFlights } from "../providers/flights.ts";
-import { type StayOption, searchStays, stayDetails } from "../providers/stays.ts";
+import { getHotelProfile, type HotelProfilePatch, saysAllInclusive, setHotelProfile } from "../hotels.ts";
+import { type TripOverview, tripOverview } from "../overview.ts";
+import { brief, briefDeal, briefStay, hotelCard } from "../present.ts";
+import { DEFAULT_MAX_LAYOVER_HOURS, flightDates, layoverOk, type MaxStops, searchFlightsWithInsights } from "../providers/flights.ts";
+import { searchStays, stayDetails } from "../providers/stays.ts";
+import { sendAgentPush } from "../push.ts";
 import type { RankedTrip, RankOptions } from "../ranking.ts";
-import { getTrip, listTrips, MEALS, type Meals, saveTrip, type TripStatus, tripOwner } from "../trips.ts";
+import { DEFAULT_DEAL_PCT, getTrip, type HotelInfo, listTrips, MEALS, type Meals, saveTrip, type TripStatus, tripOwner } from "../trips.ts";
 
 export interface McpContext {
   deps: Deps;
@@ -97,59 +104,54 @@ const tripArg = { type: ["string", "integer"], description: "Trip id or slug (li
 
 // ---------- result shapes for Claude ----------
 
-function brief(o: FlightOption, passengers: number) {
+/** Look up the deal ratings and hotel cards an overview already computed. */
+function overviewLookups(o: TripOverview) {
+  const fare = new Map<string, DealRating | null>();
+  for (const l of o.legs) for (const f of l.fares) fare.set(f.series, f.deal);
+  const hotel = new Map<string, TripOverview["stays"][number]["hotels"][number]>();
+  for (const s of o.stays) for (const h of s.hotels) hotel.set(`${s.id}|${h.key}`, h);
   return {
-    price_cents: o.price_cents,
-    per_person_cents: Math.round(o.price_cents / passengers),
-    airlines: o.airlines,
-    stops: o.stops,
-    depart: o.depart,
-    arrive: o.arrive,
-    duration_minutes: o.duration_minutes,
-    layover_minutes: layovers(o),
-    flights: o.segments.map((s) => `${s.flight} ${s.from}→${s.to} ${s.depart.slice(11, 16)}–${s.arrive.slice(11, 16)}${s.arrive.slice(0, 10) !== s.depart.slice(0, 10) ? " (+1)" : ""}`),
-    booking_url: o.booking_url,
+    fareDeal: (series: string) => fare.get(series) ?? null,
+    hotel: (stayId: string, key: string) => hotel.get(`${stayId}|${key}`),
   };
 }
 
-function briefStay(o: StayOption) {
-  return {
-    key: o.key,
-    name: o.name,
-    nightly_cents: o.nightly_cents,
-    total_cents: o.total_cents,
-    nights: o.nights,
-    stars: o.stars,
-    rating: o.rating,
-    reviews: o.reviews,
-    amenities: o.amenities,
-    deal_pct: o.deal_pct,
-    /** Google doesn't say what a rate includes; only some names do. Confirm before setting meals with set_hotel_info. */
-    name_says_all_inclusive: /all[\s-]*inclusive/i.test(o.name),
-  };
-}
-
-function briefRanked(r: RankedTrip, travelers: number) {
+function briefRanked(r: RankedTrip, travelers: number, look: ReturnType<typeof overviewLookups>) {
   return {
     total_cents: r.total_cents,
     nights: r.nights,
     per_night_cents: r.per_night_cents,
     places: r.places,
     breakdown: r.breakdown,
-    legs: r.legs.map((l) => ({ leg: l.label, route: `${l.from}→${l.to}`, date: l.date, fare_cents: l.fare_cents, bag_cents: l.bag_cents, ...brief(l.option, travelers) })),
-    stays: r.stays.map((s) => ({
-      stay: s.label,
-      check_in: s.check_in,
-      check_out: s.check_out,
-      nights: s.nights,
-      hotel: briefStay(s.hotel),
-      meals: s.meals,
-      taxes_cents: s.taxes_cents,
-      food_cents: s.food_cents,
-      ground_cents: s.ground_cents,
-      transfers: s.transfers,
-      alternatives: s.alternatives,
+    legs: r.legs.map((l) => ({
+      leg: l.label,
+      route: `${l.from}→${l.to}`,
+      date: l.date,
+      fare_cents: l.fare_cents,
+      bag_cents: l.bag_cents,
+      ...brief(l.option, travelers),
+      deal: briefDeal(look.fareDeal(`${l.from}-${l.to}-${l.date}`)),
     })),
+    stays: r.stays.map((s) => {
+      const h = look.hotel(s.stay_id, s.hotel.key);
+      return {
+        stay: s.label,
+        check_in: s.check_in,
+        check_out: s.check_out,
+        nights: s.nights,
+        hotel: briefStay(s.hotel),
+        deal: briefDeal(h?.prices[s.check_in]?.deal),
+        meals: s.meals,
+        taxes_cents: s.taxes_cents,
+        taxes_source: s.taxes_source,
+        food_cents: s.food_cents,
+        ground_cents: s.ground_cents,
+        transfers: s.transfers,
+        links: h?.links,
+        profile: h?.profile ? { offerings: h.profile.offerings, pros: h.profile.pros, cons: h.profile.cons, bed: h.profile.bed, location: h.profile.location, notes: h.profile.notes } : null,
+        alternatives: s.alternatives,
+      };
+    }),
     home: r.home,
     key: r.key,
   };
@@ -174,7 +176,7 @@ function rankOptions(args: Record<string, unknown>): RankOptions {
 function summarizeRun(run: CheckRun) {
   return {
     checked: run.outcomes,
-    new_alerts: [...run.alerts, ...run.trip_alerts].map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message })),
+    new_alerts: [...run.alerts, ...run.trip_alerts, ...run.deal_alerts].map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message })),
     push: run.push,
   };
 }
@@ -186,7 +188,8 @@ export const TOOLS: Tool[] = [
     name: "search_flights",
     description:
       "Live Google Flights search for one-way fares on one date. Accepts several origins and destinations (searched pair by pair, up to 6 pairs). Prices are the total for all passengers, cheapest first. " +
-      `Fares with a layover over ${DEFAULT_MAX_LAYOVER_HOURS} hours are left out unless max_layover_hours says otherwise.`,
+      `Fares with a layover over ${DEFAULT_MAX_LAYOVER_HOURS} hours are left out unless max_layover_hours says otherwise. ` +
+      "Each route also gives Google's typical price range for that route at that time of year (google_typical, whole party) and a deal rating of the cheapest fare against it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -217,9 +220,21 @@ export const TOOLS: Tool[] = [
       for (const [i, [f, t]] of pairs.entries()) {
         if (i > 0) await deps.sleep(700);
         try {
-          const all = await searchFlights(deps, { from: f, to: t, date: d, passengers, max_stops: stops(args), airlines: list(args, "airlines"), depart_window: str(args, "depart_window") });
+          const { options: all, insights } = await searchFlightsWithInsights(deps, { from: f, to: t, date: d, passengers, max_stops: stops(args), airlines: list(args, "airlines"), depart_window: str(args, "depart_window") });
           const options = all.filter((o) => layoverOk(o, maxLayover));
-          routes.push({ route: `${f}→${t}`, date: d, options_found: options.length, skipped_for_layovers: all.length - options.length, options: options.slice(0, limit).map((o) => brief(o, passengers)) });
+          const cheapest = options[0];
+          routes.push({
+            route: `${f}→${t}`,
+            date: d,
+            options_found: options.length,
+            skipped_for_layovers: all.length - options.length,
+            google_typical: insights ? { low_cents: insights.low_cents, high_cents: insights.high_cents, usual_cents: insights.usual_cents } : null,
+            cheapest_deal:
+              cheapest && insights
+                ? briefDeal(rateDeal({ price_cents: cheapest.price_cents, currency: cheapest.currency, unit: passengers > 1 ? ` for ${passengers}` : "", google: { kind: "range", low_cents: insights.low_cents, high_cents: insights.high_cents, usual_cents: insights.usual_cents } }))
+                : null,
+            options: options.slice(0, limit).map((o) => brief(o, passengers)),
+          });
         } catch (err) {
           routes.push({ route: `${f}→${t}`, date: d, error: err instanceof Error ? err.message : String(err) });
         }
@@ -317,7 +332,8 @@ export const TOOLS: Tool[] = [
   {
     name: "search_stays",
     description:
-      "Live Google Hotels search: hotels, resorts and vacation rentals for a place and dates (up to 25). nightly_cents is Google's nightly price, usually before taxes; total_cents = nightly × nights. Use the key with stay_details or a trip's stay shortlist.",
+      "Live Google Hotels search: hotels, resorts and vacation rentals for a place and dates (up to 25). nightly_cents is Google's nightly price, usually before taxes; nightly_with_taxes_cents includes taxes and fees when Google gives it; total_cents = nightly × nights. " +
+      "deal_pct is Google's \"N% less than usual\" for these dates (null: no badge). Use the key with stay_details, set_hotel_info or a trip's stay shortlist.",
     inputSchema: {
       type: "object",
       properties: {
@@ -352,7 +368,10 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "stay_details",
-    description: "Rooms and rates (by booking site, with cancellation terms) for one hotel from search_stays, for given dates.",
+    description:
+      "One hotel from search_stays, for given dates: rooms and rates by booking site (with cancellation terms, breakfast_included and includes_taxes_and_fees where Google says), description, amenities, " +
+      "photo/map/review links, and the hub's research profile (set_hotel_info). Google rarely says the bed type (rooms are usually just \"Standard Room\"), so record beds in the profile. " +
+      "description_says_all_inclusive is a hint from Google's description; confirm before setting meals.",
     inputSchema: {
       type: "object",
       properties: { key: { type: "string", description: "Hotel key from search_stays" }, check_in: { type: "string" }, check_out: { type: "string" } },
@@ -361,11 +380,20 @@ export const TOOLS: Tool[] = [
     readOnly: true,
     openWorld: true,
     async run({ deps }, args) {
-      const json = (await stayDetails(deps, { key: str(args, "key", true), check_in: date(args, "check_in", true), check_out: date(args, "check_out", true) })) as {
-        hotel?: Record<string, unknown> & { rooms?: { name: string; rates?: Record<string, unknown>[] }[] };
-      };
+      type Details = { hotel?: Record<string, unknown> & { rooms?: { name: string; description?: string | null; bed_config?: string | null; max_occupancy?: number | null; rates?: Record<string, unknown>[] }[] } };
+      const q = { key: str(args, "key", true), check_in: date(args, "check_in", true), check_out: date(args, "check_out", true) };
+      let json = (await stayDetails(deps, q)) as Details;
+      let retried = false;
+      // Google sometimes answers with an empty shell (no name, no rooms), often when it's rate-limiting. One retry usually fills it.
+      if (!json.hotel?.name && !json.hotel?.rooms?.length) {
+        retried = true;
+        await deps.sleep(3000);
+        json = (await stayDetails(deps, q)) as Details;
+      }
       const h = json.hotel ?? {};
+      const empty = !h.name && !h.rooms?.length;
       return {
+        ...(empty ? { note: `Google returned no details for this hotel${retried ? " twice" : ""}. Try again in a few minutes, or other dates; search_stays still prices it.` } : {}),
         name: h.name,
         address: h.address,
         star_class: h.star_class,
@@ -376,11 +404,16 @@ export const TOOLS: Tool[] = [
         check_out_time: h.check_out_time,
         amenities: h.amenities,
         description: h.description,
+        description_says_all_inclusive: saysAllInclusive(h.description as string | undefined),
         nearby: h.nearby,
         rooms: (h.rooms ?? []).slice(0, 12).map((r) => ({
           name: r.name,
+          ...(r.description ? { description: r.description } : {}),
+          ...(r.bed_config ? { bed_config: r.bed_config } : {}),
+          ...(r.max_occupancy ? { max_occupancy: r.max_occupancy } : {}),
           rates: (r.rates ?? []).slice(0, 4).map(({ deeplink_url: _drop, ...rest }) => rest),
         })),
+        ...hotelCard({ key: q.key, name: String(h.name ?? ""), fid: h.fid as string | undefined }, undefined, await getHotelProfile(deps.db, q.key)),
       };
     },
   },
@@ -417,7 +450,9 @@ export const TOOLS: Tool[] = [
   {
     name: "trip_overview",
     description:
-      "One saved trip: its spec, the best door-to-door combinations with full breakdowns (flights, bags, transfers, hotel, taxes, food), sorted by cost per night away (or by total), the cheapest option for each trip length, the date grid (cheapest total per first-leg date and origin), each leg's current fare per route and day, and recent alerts. Ranking options narrow the result.",
+      "One saved trip: its spec, the best door-to-door combinations with full breakdowns (flights with stops, layovers and times; bags, transfers, hotel, taxes, food), sorted by cost per night away (or by total), the cheapest option for each trip length, the date grid (cheapest total per first-leg date and origin), each leg's current fare per route and day, the shortlisted hotels' prices per check-in, hotels off the shortlist that are far under their usual price, and recent alerts. " +
+      "Every fare and hotel price carries a deal rating: verdict (great, good, typical, high, unknown), under_usual_pct (vs Google's usual price, else its own median) and a one-line summary (Google's season-aware typical range or \"less than usual\", the hub's own history, nearby dates). " +
+      "Hotels carry links for photos and reviews (google_photos, google_maps, tripadvisor) and their research profile (set_hotel_info). Ranking options narrow the result.",
     inputSchema: {
       type: "object",
       properties: {
@@ -440,9 +475,18 @@ export const TOOLS: Tool[] = [
     async run({ deps }, args) {
       const o = await tripOverview(deps, str(args, "trip", true), rankOptions(args));
       const t = o.trip;
+      const look = overviewLookups(o);
+      const pricesBrief = (prices: TripOverview["stays"][number]["hotels"][number]["prices"]) =>
+        Object.fromEntries(
+          Object.entries(prices).map(([ci, p]) => [
+            ci,
+            { total_cents: p.total_cents, nightly_cents: p.nightly_cents, nightly_with_taxes_cents: p.nightly_with_taxes_cents, nights: p.nights, low_cents: p.low_cents, deal: briefDeal(p.deal) },
+          ]),
+        );
       return {
         trip: { id: t.id, slug: t.slug, name: t.name, status: t.status, notes: t.notes, spec: t.spec },
-        cheapest: o.ranking.options.map((r) => briefRanked(r, t.spec.travelers)),
+        alerts_config: { push: t.spec.alerts?.push ?? "all", deal_pct: t.spec.alerts?.deal_pct === undefined ? DEFAULT_DEAL_PCT : t.spec.alerts.deal_pct },
+        cheapest: o.ranking.options.map((r) => briefRanked(r, t.spec.travelers, look)),
         combinations_priced: o.ranking.combinations,
         by_length: o.ranking.by_length,
         date_grid: o.ranking.grid,
@@ -463,18 +507,113 @@ export const TOOLS: Tool[] = [
                 airlines: f.best?.airlines,
                 stops: f.best?.stops,
                 nonstop_cents: f.best_nonstop?.price_cents ?? null,
+                deal: briefDeal(f.deal),
               })),
             }))
           : undefined,
-        stays: o.stays.map((s) => ({
-          stay: s.label,
-          watch_id: s.watch?.id ?? null,
-          last_checked_at: s.watch?.last_checked_at ?? null,
-          hotels_seen: s.hotels.length,
-          shortlisted: s.hotels.filter((h) => h.shortlisted).map((h) => ({ key: h.key, name: h.name, prices: h.prices })),
-        })),
+        stays: o.stays.map((s) => {
+          const spec = t.spec.stays.find((x) => x.id === s.id);
+          const bestDeal = (h: (typeof s.hotels)[number]) =>
+            Object.entries(h.prices)
+              .filter(([, p]) => p.deal?.under_usual_pct !== null && p.deal?.under_usual_pct !== undefined)
+              .sort(([, a], [, b]) => b.deal!.under_usual_pct! - a.deal!.under_usual_pct!)[0];
+          return {
+            stay: s.label,
+            id: s.id,
+            watch_id: s.watch?.id ?? null,
+            last_checked_at: s.watch?.last_checked_at ?? null,
+            hotels_seen: s.hotels.length,
+            shortlisted: s.hotels
+              .filter((h) => h.shortlisted)
+              .map((h) => ({
+                key: h.key,
+                name: h.name,
+                rating: h.rating,
+                stars: h.stars,
+                meals: spec?.hotels?.[h.key]?.meals ?? null,
+                hotel_note: spec?.hotels?.[h.key]?.note ?? null,
+                links: h.links,
+                profile: h.profile ? { offerings: h.profile.offerings, pros: h.profile.pros, cons: h.profile.cons, bed: h.profile.bed, location: h.profile.location, notes: h.profile.notes } : null,
+                prices: pricesBrief(h.prices),
+              })),
+            deals_off_shortlist: s.hotels
+              .filter((h) => !h.shortlisted && h.meets_filters)
+              .map((h) => ({ h, best: bestDeal(h) }))
+              .filter((x) => x.best && x.best[1].deal!.under_usual_pct! >= 10)
+              .sort((a, b) => b.best![1].deal!.under_usual_pct! - a.best![1].deal!.under_usual_pct!)
+              .slice(0, 6)
+              .map(({ h, best }) => ({
+                key: h.key,
+                name: h.name,
+                rating: h.rating,
+                stars: h.stars,
+                check_in: best![0],
+                nightly_cents: best![1].nightly_cents,
+                nightly_with_taxes_cents: best![1].nightly_with_taxes_cents,
+                deal: briefDeal(best![1].deal),
+                links: h.links,
+              })),
+          };
+        }),
         alerts: o.alerts.slice(0, 10).map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message, created_at: a.created_at })),
       };
+    },
+  },
+  {
+    name: "changes_since",
+    description:
+      "What changed in the watched prices since a time (e.g. the last time you looked): new lows (below everything recorded before then), moves of min_move_pct or more either way, hotels and dates first priced since, prices that disappeared, the deepest current deals, and every alert raised since (pushed or not). " +
+      "Covers every fare and every hotel the trip's watches record, not only the shortlist. Each item has its deal rating; fares have stops, layover minutes, times and flight numbers; hotel stays have nightly prices (with taxes where Google gives them); the hotels themselves (rating, shortlist and filter flags, meals, photo/map/review links, research profile) are listed once in `hotels` by key. " +
+      "Built for a daily watcher: call it with the time of your previous run, judge, then send_push only what's worth Dan's attention.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        since: { type: "string", description: 'ISO time ("2026-12-11T13:00:00Z") or a date (YYYY-MM-DD, midnight UTC)' },
+        trip: { ...tripArg, description: "Trip id or slug; omit for every trip being planned" },
+        min_move_pct: { type: "number", description: "Smallest move to list in moves, percent (default 5)" },
+        limit: { type: "integer", description: "Items per list (default 10, max 50)" },
+        hotels: { type: "string", enum: ["all", "filtered", "shortlist"], description: "all (default): every hotel recorded; filtered: those meeting the stay's rating and star filters; shortlist: shortlisted only" },
+      },
+      required: ["since"],
+    },
+    readOnly: true,
+    async run({ deps }, args) {
+      const hotels = str(args, "hotels");
+      if (hotels !== undefined && !["all", "filtered", "shortlist"].includes(hotels)) throw new InvalidInput("hotels must be all, filtered or shortlist");
+      return changesSince(
+        deps.db,
+        {
+          since: str(args, "since", true),
+          trip: str(args, "trip"),
+          min_move_pct: args.min_move_pct === undefined ? undefined : Number(args.min_move_pct),
+          limit: int(args, "limit", 10, 1, 50),
+          hotels: hotels as "all" | "filtered" | "shortlist" | undefined,
+        },
+        deps.now(),
+      );
+    },
+  },
+  {
+    name: "send_push",
+    description:
+      "Send one notification to Dan's phone through the hub's ntfy topic (the same channel as the hub's price alerts). For an agent that has judged something worth his attention, e.g. the daily deal watcher. " +
+      "Keep it short: a title that says what to do or decide, and a message with the price, the date and why it's good. click opens a link when tapped (a booking page, or the claude:// link of your session). " +
+      "The hub keeps the topic in the Keychain; you never need it. Each push is recorded as an agent_push alert. At most 12 per 24 hours.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Up to 120 characters" },
+        message: { type: "string", description: "Up to 1500 characters" },
+        click: { type: "string", description: "Optional http(s) or claude:// link opened on tap" },
+        priority: { type: "integer", description: "1 (min) to 5 (urgent); default 4" },
+      },
+      required: ["title", "message"],
+    },
+    readOnly: false,
+    openWorld: true,
+    async run({ deps }, args) {
+      const a = await sendAgentPush(deps, { title: str(args, "title", true), message: str(args, "message", true), click: str(args, "click"), priority: args.priority === undefined ? undefined : int(args, "priority", 4, 1, 5) }, "mcp");
+      return { sent: true, alert_id: a.id, at: a.notified_at };
     },
   },
   {
@@ -483,13 +622,15 @@ export const TOOLS: Tool[] = [
 spec: { travelers, currency?, legs: [{ id, label, from: [airports], to: [airports], dates: { from, to }, max_stops?, max_layover_hours? }],
   stays: [{ id, label, query, after_leg, before_leg, min_nights?, max_nights?, min_rating?, min_stars?, shortlist?: [hotel keys],
     ground: { AIRPORT: cents for the party each way between that airport and the stay }, ground_notes?: { AIRPORT: how, e.g. "train + taxi, about 1 hour" }, ground_note?,
-    tax_pct?: taxes and fees as % of the hotel price, tax_note?, food_per_day_cents?: food for the party per day where meals aren't included (breakfast-only counts 75%),
-    hotels?: { HOTEL_KEY: { meals: "all_inclusive" | "breakfast" | "none", note? } } (or use set_hotel_info) }],
+    tax_pct?: taxes and fees as % of the hotel price, used where Google gives no price with taxes; tax_note?, food_per_day_cents?: food for the party per day where meals aren't included (breakfast-only counts 75%), food_note?,
+    hotels?: { HOTEL_KEY: { meals: "all_inclusive" | "breakfast" | "none", note?, ground?: { AIRPORT: cents each way, replacing the stay's for this hotel }, daily_local_cents?: a daily cost this hotel adds (e.g. taxis to a dive shop), daily_local_note? } } (or use set_hotel_info) }],
   max_layover_hours?: longest layover on any leg in hours (default 8; null for none; legs can override with their own max_layover_hours),
   home_ground?: { AIRPORT: { cents, note } }, bag_fees?: { AIRLINE: cents per traveler per flight }, bag_note?,
   gap_notes?: { LEG_ID: why nothing is priced between that leg and the next, e.g. "staying with family" }, gap_places?: { LEG_ID: place name for those nights, e.g. "Porto" },
-  alerts?: { min_drop_cents, min_drop_pct }, intervals?: { flights, stays } (minutes) }.
-Legs are one-way and in order; a stay sits between two consecutive legs. Pass the whole spec when changing it.`,
+  alerts?: { min_drop_cents, min_drop_pct (a new low must beat both), push?: "all" (default) | "important" (only targets, whole-trip changes and failing checks reach the phone; new lows and deals are still recorded for changes_since),
+    deal_pct?: alert when any hotel meeting the stay's filters (shortlisted or not) or any fare is this % under its usual price (default ${DEFAULT_DEAL_PCT}; null: off) },
+  intervals?: { flights, stays } (minutes) }.
+Legs are one-way and in order; a stay sits between two consecutive legs. Pass the whole spec when changing it (read it from trip_overview first).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -516,29 +657,73 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   {
     name: "set_hotel_info",
     description:
-      "Record what a hotel's rate includes (meals) and a short research note, for one stay of a trip, without resending the whole spec. Ranking uses meals to add the trip's food budget for hotels that don't include them. Research it first (the hotel's site, stay_details, reviews); Google's data doesn't say.",
+      "Record research on a hotel. Two kinds of fields, any mix in one call:\n" +
+      "- The hotel's profile, kept per hotel across trips (needs only key): offerings (pools, hot tubs, beach, dive shop…), pros, cons, bed (the bed types for a couple; Google only says \"Standard Room\"), location, notes, links { label: URL } (null removes one). " +
+      "Lists replace the old list; add_pros, add_cons, add_offerings append instead.\n" +
+      "- What this trip's rate includes and costs (needs trip and stay): meals (the rate Google shows; ranking adds the food budget where meals aren't included), note, ground { AIRPORT: cents each way } replacing the stay's transfer cost for this hotel, daily_local_cents (+ daily_local_note) for a daily cost like taxis to an off-site dive shop.\n" +
+      "Research first (the hotel's site, stay_details, reviews); Google's data doesn't say what a rate includes. trip_overview, changes_since and the dashboard show the profile with photo, map and TripAdvisor links.",
     inputSchema: {
       type: "object",
       properties: {
-        trip: tripArg,
-        stay: { type: "string", description: "Stay id from the spec" },
-        key: { type: "string", description: "Hotel key from search_stays or the shortlist" },
+        key: { type: "string", description: "Hotel key from search_stays, trip_overview or the shortlist" },
+        name: { type: "string", description: "The hotel's name (helps when it isn't in a trip yet)" },
+        offerings: { type: "array", items: { type: "string" } },
+        pros: { type: "array", items: { type: "string" } },
+        cons: { type: "array", items: { type: "string" } },
+        add_offerings: { type: "array", items: { type: "string" } },
+        add_pros: { type: "array", items: { type: "string" } },
+        add_cons: { type: "array", items: { type: "string" } },
+        bed: { type: ["string", "null"], description: 'e.g. "King or 2 doubles; king on request"' },
+        location: { type: ["string", "null"], description: 'e.g. "km 16.6 south, 32 min from CZM, taxi to town $25"' },
+        notes: { type: ["string", "null"] },
+        links: { type: "object", description: "{ label: URL }; null as a value removes that link" },
+        trip: { ...tripArg, description: "For meals, note, ground and daily_local: the trip" },
+        stay: { type: "string", description: "For meals, note, ground and daily_local: the stay id from the spec" },
         meals: { type: "string", enum: MEALS, description: "What the rate Google shows includes" },
-        note: { type: "string", description: "Short, e.g. 'All-inclusive rates only; $25 resort fee per night'" },
+        note: { type: "string", description: "Short, about this trip's rate, e.g. 'All-inclusive rates only; $25 resort fee per night'" },
+        ground: { type: "object", description: "{ AIRPORT: cents for the party each way } for this hotel" },
+        daily_local_cents: { type: ["integer", "null"], description: "Daily cost this hotel adds for the party; null clears it" },
+        daily_local_note: { type: "string" },
       },
-      required: ["trip", "stay", "key"],
+      required: ["key"],
     },
     readOnly: false,
     async run({ deps }, args) {
-      const trip = await getTrip(deps.db, str(args, "trip", true));
-      const stayId = str(args, "stay", true);
       const key = str(args, "key", true);
-      const meals = str(args, "meals") as Meals | undefined;
-      if (meals !== undefined && !MEALS.includes(meals)) throw new InvalidInput(`meals must be one of ${MEALS.join(", ")}`);
-      const stays = trip.spec.stays.map((s) => (s.id === stayId ? { ...s, hotels: { ...(s.hotels ?? {}), [key]: { meals: meals ?? s.hotels?.[key]?.meals, note: str(args, "note") ?? s.hotels?.[key]?.note } } } : s));
-      if (!trip.spec.stays.some((s) => s.id === stayId)) throw new InvalidInput(`No stay ${stayId} in this trip`);
-      const saved = await saveTrip(deps.db, { id_or_slug: trip.id, spec: { ...trip.spec, stays } }, deps.now());
-      return { stay: stayId, hotels: saved.trip.spec.stays.find((s) => s.id === stayId)?.hotels };
+      const patch: HotelProfilePatch = {};
+      for (const f of ["offerings", "pros", "cons"] as const) if (args[f] !== undefined) patch[f] = args[f] as string[];
+      for (const f of ["bed", "location", "notes", "name"] as const) if (args[f] !== undefined) patch[f] = args[f] === null ? null : String(args[f]);
+      if (args.links !== undefined) patch.links = args.links as Record<string, string>;
+      const append = { offerings: args.add_offerings as string[] | undefined, pros: args.add_pros as string[] | undefined, cons: args.add_cons as string[] | undefined };
+      const touchesProfile = Object.keys(patch).length > 0 || Object.values(append).some((v) => v?.length);
+      const tripFields = ["meals", "note", "ground", "daily_local_cents", "daily_local_note"].filter((f) => args[f] !== undefined);
+      if (!touchesProfile && tripFields.length === 0) throw new InvalidInput("Nothing to set: pass profile fields (offerings, pros, cons, bed, location, notes, links) and/or trip fields (meals, note, ground, daily_local_cents) with trip and stay");
+      const out: Record<string, unknown> = { key };
+      if (touchesProfile) out.profile = await setHotelProfile(deps.db, key, patch, deps.now(), append);
+      if (tripFields.length) {
+        const t = str(args, "trip");
+        const stayId = str(args, "stay");
+        if (!t || !stayId) throw new InvalidInput(`${tripFields.join(", ")} belong to a trip's stay: pass trip and stay`);
+        const trip = await getTrip(deps.db, t);
+        if (!trip.spec.stays.some((s) => s.id === stayId)) throw new InvalidInput(`No stay ${stayId} in this trip (stays: ${trip.spec.stays.map((s) => s.id).join(", ")})`);
+        const meals = str(args, "meals") as Meals | undefined;
+        if (meals !== undefined && !MEALS.includes(meals)) throw new InvalidInput(`meals must be one of ${MEALS.join(", ")}`);
+        const stays = trip.spec.stays.map((s) => {
+          if (s.id !== stayId) return s;
+          const cur: HotelInfo = s.hotels?.[key] ?? {};
+          const next: HotelInfo = { ...cur };
+          if (meals !== undefined) next.meals = meals;
+          if (args.note !== undefined) next.note = str(args, "note");
+          if (args.ground !== undefined) next.ground = (args.ground ?? undefined) as Record<string, number> | undefined;
+          if (args.daily_local_cents !== undefined) next.daily_local_cents = args.daily_local_cents === null ? undefined : int(args, "daily_local_cents", 0, 0, 1e8);
+          if (args.daily_local_note !== undefined) next.daily_local_note = str(args, "daily_local_note");
+          return { ...s, hotels: { ...(s.hotels ?? {}), [key]: next } };
+        });
+        const saved = await saveTrip(deps.db, { id_or_slug: trip.id, spec: { ...trip.spec, stays } }, deps.now());
+        out.stay = stayId;
+        out.trip_hotel = saved.trip.spec.stays.find((s) => s.id === stayId)?.hotels?.[key];
+      }
+      return out;
     },
   },
   {
@@ -565,6 +750,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
           last_checked_at: w.last_checked_at,
           next_check_at: w.next_check_at,
           last_error: w.last_error,
+          series_targets: (await listSeriesTargets(deps.db, w.id)).map((t) => ({ series: t.pattern, target_cents: t.target_cents, note: t.note })),
           series: series.length,
           cheapest_now: cheapest ? { series: cheapest.series, label: cheapest.label, price_cents: cheapest.last_price_cents, low_cents: cheapest.low_cents } : null,
         });
@@ -600,13 +786,32 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   },
   {
     name: "set_target",
-    description: "Set (or clear with null) a watch's target price in cents; an alert fires when any of its series drops to or below it.",
-    inputSchema: { type: "object", properties: { watch_id: { type: "integer" }, target_cents: { type: ["integer", "null"] } }, required: ["watch_id", "target_cents"] },
+    description:
+      "A tripwire: an instant phone alert (below_target) when a price crosses to or below target_cents. Targets push even when the trip pushes only important alerts. " +
+      "With series, it applies to one series (a route and day like \"PDX-CUN-2027-03-03\", whole party; or a hotel stay \"HOTEL_KEY|check-in|check-out\", whole stay before taxes) or to every series matching a prefix ending in * (\"PDX-CUN-*\", \"HOTEL_KEY|*\"); it works on hotels off the shortlist too. " +
+      "Without series, it sets the watch-wide target for every series. target_cents null clears it. note (optional) is shown in the alert. Series names come from trip_overview, price_history or changes_since; watch ids from list_watches.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        watch_id: { type: "integer" },
+        target_cents: { type: ["integer", "null"] },
+        series: { type: "string", description: "One series, or a prefix ending in *" },
+        note: { type: "string", description: 'Why, e.g. "two seats, any airline"' },
+      },
+      required: ["watch_id", "target_cents"],
+    },
     readOnly: false,
     async run({ deps }, args) {
       const v = args.target_cents;
       const target = v === null ? null : int(args, "target_cents", 0, 1, 1e9);
-      const w = await setTarget(deps.db, int(args, "watch_id", 0, 1, 1e9), target, deps.now());
+      const id = int(args, "watch_id", 0, 1, 1e9);
+      const series = str(args, "series");
+      if (series) {
+        const targets = await setSeriesTarget(deps.db, id, series, target, str(args, "note") ?? null, deps.now());
+        const w = await getWatch(deps.db, id);
+        return { id: w.id, label: w.label, watch_target_cents: w.target_cents, series_targets: targets.map((t) => ({ series: t.pattern, target_cents: t.target_cents, note: t.note })) };
+      }
+      const w = await setTarget(deps.db, id, target, deps.now());
       return { id: w.id, label: w.label, target_cents: w.target_cents };
     },
   },
@@ -638,12 +843,15 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   },
   {
     name: "list_alerts",
-    description: "Recent alerts, newest first: new lows, targets hit, cheaper whole trips, failing checks.",
+    description:
+      "Recent alerts, newest first: new_low, below_target (tripwires), deal (any hotel or fare far under its usual price), trip_best (cheaper whole trip), watch_error, agent_push (sent with send_push). pushed says whether it reached the phone; push_skipped says why not (e.g. the trip pushes only important alerts).",
     inputSchema: { type: "object", properties: { include_dismissed: { type: "boolean" }, limit: { type: "integer" } } },
     readOnly: true,
     async run({ deps }, args) {
       const alerts = await listAlerts(deps.db, { namespace: NAMESPACE, includeDismissed: bool(args, "include_dismissed", false), limit: int(args, "limit", 30, 1, 200) });
-      return { alerts: alerts.map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message, created_at: a.created_at, pushed: !!a.notified_at, dismissed: !!a.dismissed_at })) };
+      return {
+        alerts: alerts.map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message, created_at: a.created_at, pushed: !!a.notified_at && !a.notify_error, push_skipped: a.push_skipped, dismissed: !!a.dismissed_at })),
+      };
     },
   },
   {

@@ -147,7 +147,7 @@ describe("whole-trip ranking", () => {
     // Breakfast counts 75% of the food budget; no settings, no taxes or food.
     r = rankTrip(withFood({ "Nice Resort": "breakfast" }, 10000), inputs, { sort: "total" }).options[0]!;
     expect(r.stays[0]!).toMatchObject({ meals: "breakfast", food_cents: r.stays[0]!.nights * 7500 });
-    expect(rankTrip(base, inputs).notes.some((n) => n.startsWith("No taxes-and-fees estimate"))).toBe(true);
+    expect(rankTrip(base, inputs).notes.some((n) => n.includes("other hotels have no estimate"))).toBe(true);
   });
 
   it("alerts when the cheapest whole trip drops, once, after a baseline", async () => {
@@ -155,6 +155,12 @@ describe("whole-trip ranking", () => {
     await saveTrip(deps.db, { name: "Test trip", spec }, deps.now());
     let run = await checkAndNotify(deps);
     expect(run.trip_alerts).toHaveLength(0);
+    expect(pushes).toHaveLength(0);
+    // Two more checks at the same prices: a series' first three prices are its baseline.
+    for (let k = 0; k < 2; k++) {
+      advance(13);
+      await checkAndNotify(deps);
+    }
     expect(pushes).toHaveLength(0);
 
     advance(7);

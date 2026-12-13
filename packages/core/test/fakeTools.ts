@@ -1,7 +1,19 @@
 import type { ToolRunner } from "../src/index.ts";
 
 /** Synthetic fli/stays answers. `prices` maps "FROM-TO-DATE" to a per-party fare in dollars. */
-export function fakeTools(state: { fares: Record<string, number>; nightly: Record<string, number>; failRoutes?: Set<string> }): ToolRunner & { calls: string[][] } {
+export function fakeTools(state: {
+  fares: Record<string, number>;
+  nightly: Record<string, number>;
+  failRoutes?: Set<string>;
+  /** Google's typical range per "FROM-TO-DATE", in dollars for the party. */
+  insights?: Record<string, { low: number; high: number; usual: number }>;
+  /** Google's "N% less than usual" per hotel name. */
+  deals?: Record<string, number>;
+  /** Google's nightly price with taxes per hotel name. */
+  withTaxes?: Record<string, number>;
+  /** Hotels' ratings by name (default 4.5; Cheap Inn 3.2). */
+  ratings?: Record<string, number>;
+}): ToolRunner & { calls: string[][] } {
   const calls: string[][] = [];
   return {
     calls,
@@ -13,11 +25,13 @@ export function fakeTools(state: { fares: Record<string, number>; nightly: Recor
         if (state.failRoutes?.has(key)) throw new Error("boom");
         const price = state.fares[key];
         if (price === undefined) return { success: true, flights: [] };
+        const insight = state.insights?.[key];
         // Overnight flights on routes into BCH arrive the next morning.
         const overnight = to === "BCH" && from === "HMB";
         const next = new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
         return {
           success: true,
+          ...(insight ? { price_insights: { lowest: price, usual: insight.usual, low: insight.low, high: insight.high, history: [] } } : {}),
           flights: [
             {
               price,
@@ -66,8 +80,11 @@ export function fakeTools(state: { fares: Record<string, number>; nightly: Recor
             display_price: nightly,
             currency: "USD",
             star_class: 4,
-            overall_rating: name === "Cheap Inn" ? 3.2 : 4.5,
+            overall_rating: state.ratings?.[name] ?? (name === "Cheap Inn" ? 3.2 : 4.5),
             review_count: 100,
+            deal_pct: state.deals?.[name] ?? null,
+            display_price_with_taxes: state.withTaxes?.[name] ?? null,
+            fid: `0x1:0x${(name.length * 4096).toString(16)}`,
             rate_dates: { check_in: ci, check_out: co },
           })),
         };

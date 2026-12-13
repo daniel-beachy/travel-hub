@@ -96,6 +96,33 @@ interface FliFlight {
   booking_url?: string;
 }
 
+/**
+ * Google Flights' own read on a route and day, from the search page (py/th_py.py):
+ * the typical price range for similar trips at that time of year, which is
+ * Google's season-aware yardstick. Cents, for the whole party searched.
+ */
+export interface FlightInsights {
+  /** Low and high end of Google's "usually cost between" range. */
+  low_cents: number;
+  high_cents: number;
+  /** Google's usual price for the search (its midpoint, roughly). */
+  usual_cents: number | null;
+  /** The cheapest fare Google saw now (before the hub's layover filter). */
+  lowest_cents: number | null;
+  /** Recent price history of this search, [date, cents], when Google includes it (usually only for one passenger). */
+  history: [string, number][];
+}
+
+export function parseInsights(json: unknown): FlightInsights | null {
+  const p = (json as { price_insights?: { low?: number; high?: number; usual?: number | null; lowest?: number | null; history?: unknown } } | null)?.price_insights;
+  if (!p || typeof p.low !== "number" || typeof p.high !== "number" || p.high < p.low) return null;
+  const c = (v: unknown) => (typeof v === "number" ? Math.round(v * 100) : null);
+  const history = Array.isArray(p.history)
+    ? p.history.filter((h): h is [string, number] => Array.isArray(h) && typeof h[0] === "string" && typeof h[1] === "number").map(([d, v]) => [d, Math.round(v * 100)] as [string, number])
+    : [];
+  return { low_cents: c(p.low)!, high_cents: c(p.high)!, usual_cents: c(p.usual), lowest_cents: c(p.lowest), history: history.slice(-90) };
+}
+
 /** fli's JSON → options sorted cheapest first. Prices are the total for every passenger. */
 export function parseFlights(json: unknown): FlightOption[] {
   const data = json as { success?: boolean; flights?: FliFlight[]; error?: string };
@@ -128,8 +155,14 @@ export function parseFlights(json: unknown): FlightOption[] {
 }
 
 export async function searchFlights(deps: Pick<Deps, "tools">, s: FlightSearch): Promise<FlightOption[]> {
+  return (await searchFlightsWithInsights(deps, s)).options;
+}
+
+/** The options plus Google's price insights for the route and day, when it sent them. */
+export async function searchFlightsWithInsights(deps: Pick<Deps, "tools">, s: FlightSearch): Promise<{ options: FlightOption[]; insights: FlightInsights | null }> {
   validateSearch(s);
-  return parseFlights(await deps.tools.json("fli", fliArgs(s)));
+  const json = await deps.tools.json("fli", fliArgs(s));
+  return { options: parseFlights(json), insights: parseInsights(json) };
 }
 
 export interface FlightWatchParams {
@@ -157,6 +190,8 @@ export interface FlightDetail {
   best_nonstop: FlightOption | null;
   others: FlightOption[];
   options_count: number;
+  /** Google's typical range for this route and day, when it sent one. */
+  insights?: FlightInsights | null;
 }
 
 /**
@@ -176,13 +211,13 @@ export function flightProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Pro
           if (from === to) continue;
           if (calls++ > 0) await deps.sleep(1000);
           try {
-            const all = await searchFlights(deps, { from, to, date, passengers: p.passengers, max_stops: p.max_stops, currency: p.currency });
+            const { options: all, insights } = await searchFlightsWithInsights(deps, { from, to, date, passengers: p.passengers, max_stops: p.max_stops, currency: p.currency });
             const limit = p.max_layover_hours === undefined ? DEFAULT_MAX_LAYOVER_HOURS : p.max_layover_hours;
             const options = all.filter((o) => layoverOk(o, limit));
             const best = options[0] ?? null;
             const nonstop = options.find((o) => o.stops === 0) ?? null;
             const detail: FlightDetail | null = best
-              ? { best, best_nonstop: nonstop && nonstop !== best ? nonstop : null, others: options.slice(1, 4), options_count: options.length }
+              ? { best, best_nonstop: nonstop && nonstop !== best ? nonstop : null, others: options.slice(1, 4), options_count: options.length, insights }
               : null;
             quotes.push({
               series: flightSeries(from, to, date),

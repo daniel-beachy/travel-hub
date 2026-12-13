@@ -10,6 +10,9 @@ import {
   type ProviderRegistry,
   runChecks,
   sendPendingAlerts,
+  setSeriesTarget,
+  skipPush,
+  targetFor,
   upsertWatch,
   WATCH_MIGRATIONS,
 } from "../src/index.ts";
@@ -51,7 +54,7 @@ async function setup() {
 describe("checks", () => {
   it("records quotes, keeps lows, and alerts on a meaningful drop", async () => {
     const { db, now, advance } = await setup();
-    const prices = [80000, 79000, 70000];
+    const prices = [80000, 79000, 79500, 70000];
     let i = 0;
     const providers: ProviderRegistry = {
       flight: async () => ({ provider: "fake", quotes: [{ series: "A-B-2027-03-04", label: "A → B", price_cents: prices[i++]!, currency: "USD" }] }),
@@ -71,12 +74,53 @@ describe("checks", () => {
     r = await runChecks(db, providers, { now }); // $790: only $10 lower
     expect(r.alerts).toHaveLength(0);
     advance(360);
+    r = await runChecks(db, providers, { now }); // $795
+    expect(r.alerts).toHaveLength(0);
+    advance(360);
     r = await runChecks(db, providers, { now }); // $700
     expect(r.alerts.map((a) => a.kind)).toEqual(["new_low"]);
     expect(r.alerts[0]?.message).toBe("$700 (was $790)");
 
     const [s] = await listSeries(db, w.id);
-    expect(s).toMatchObject({ low_cents: 70000, high_cents: 80000, last_price_cents: 70000, observations: 3 });
+    expect(s).toMatchObject({ low_cents: 70000, high_cents: 80000, last_price_cents: 70000, observations: 4 });
+  });
+
+  it("treats a new series' first prices as its baseline", async () => {
+    const { db, now, advance } = await setup();
+    const prices = [100000, 60000, 59000, 50000];
+    let i = 0;
+    const providers: ProviderRegistry = { stay: async () => ({ provider: "fake", quotes: [{ series: "h|2027-02-27|2027-03-11", price_cents: prices[i++]!, currency: "USD" }] }) };
+    await upsertWatch(db, { namespace: "travel", kind: "stay", label: "Stays", params: {}, interval_minutes: 60 }, now());
+    const kinds: string[] = [];
+    for (let k = 0; k < prices.length; k++) {
+      kinds.push(...(await runChecks(db, providers, { now })).alerts.map((a) => a.kind));
+      advance(60);
+    }
+    // $1,000 → $600 and → $590 are the baseline settling; $500 after three prices is news.
+    expect(kinds).toEqual(["new_low"]);
+  });
+
+  it("fires a series tripwire, even on a quiet series, and leaves other series alone", async () => {
+    const { db, now, advance } = await setup();
+    let price = 50000;
+    const providers: ProviderRegistry = {
+      flight: async () => ({
+        provider: "fake",
+        quotes: [
+          { series: "PDX-CUN-2027-03-03", price_cents: price, currency: "USD", quiet: true },
+          { series: "SEA-CUN-2027-03-03", price_cents: price, currency: "USD" },
+        ],
+      }),
+    };
+    const w = await upsertWatch(db, { namespace: "travel", kind: "flight", label: "Out", params: {}, interval_minutes: 60 }, now());
+    await setSeriesTarget(db, w.id, "PDX-CUN-*", 42000, "for two, nonstop or not", now());
+    expect((await runChecks(db, providers, { now })).alerts).toHaveLength(0);
+    advance(60);
+    price = 41000;
+    const r = await runChecks(db, providers, { now });
+    expect(r.alerts.map((a) => [a.kind, a.series])).toEqual([["below_target", "PDX-CUN-2027-03-03"]]);
+    expect(r.alerts[0]?.message).toBe("$410 (target $420: for two, nonstop or not)");
+    expect(targetFor("PDX-CUN-2027-03-03", [{ pattern: "PDX-CUN-*", target_cents: 1, note: null }, { pattern: "PDX-CUN-2027-03-03", target_cents: 2, note: null }], 3)?.target_cents).toBe(2);
   });
 
   it("backs off on failures and alerts once at three", async () => {
@@ -138,9 +182,19 @@ describe("notifying", () => {
     expect((await listAlerts(db)).every((a) => a.notified_at)).toBe(true);
   });
 
+  it("keeps a skipped alert on record without pushing it", async () => {
+    const { db, now } = await setup();
+    const { addAlert } = await import("../src/alerts.ts");
+    const a = await addAlert(db, { namespace: "travel", kind: "new_low", title: "New low", message: "$1" }, now());
+    await skipPush(db, [a.id], "trip pushes only targets");
+    const sent: unknown[] = [];
+    expect(await sendPendingAlerts(db, { send: async (p) => void sent.push(p) }, now())).toEqual({ sent: 0 });
+    expect((await listAlerts(db))[0]?.push_skipped).toBe("trip pushes only targets");
+  });
+
   it("composes a single alert plainly", () => {
     const p = composePush([
-      { id: 1, namespace: "t", watch_id: null, series: null, owner_ref: null, kind: "new_low", title: "New low: X", message: "$5", data: null, created_at: "", notified_at: null, notify_error: null, dismissed_at: null },
+      { id: 1, namespace: "t", watch_id: null, series: null, owner_ref: null, kind: "new_low", title: "New low: X", message: "$5", data: null, created_at: "", notified_at: null, notify_error: null, dismissed_at: null, push_skipped: null },
     ]);
     expect(p).toMatchObject({ title: "New low: X", message: "$5", priority: 3 });
   });

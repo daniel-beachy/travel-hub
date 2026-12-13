@@ -44,6 +44,39 @@ export async function dismissAlert(db: SqlDriver, id: number, now: Date): Promis
   return toAlert((await first<AlertDbRow>(db, "SELECT * FROM alerts WHERE id = ?", [id]))!);
 }
 
+/** Keep an alert on record without pushing it, saying why (e.g. "trip pushes only targets"). */
+export async function skipPush(db: SqlDriver, ids: number[], reason: string): Promise<void> {
+  for (const id of ids) await db.run("UPDATE alerts SET push_skipped = ? WHERE id = ? AND notified_at IS NULL", [reason, id]);
+}
+
+/** Add context a layer knows (e.g. a deal rating) to an alert before it's pushed. */
+export async function updateAlert(db: SqlDriver, id: number, patch: { title?: string; message?: string; data?: unknown }): Promise<Alert> {
+  const r = await first<AlertDbRow>(db, "SELECT * FROM alerts WHERE id = ?", [id]);
+  if (!r) throw new NotFound(`No alert ${id}`);
+  await db.run("UPDATE alerts SET title = ?, message = ?, data = ? WHERE id = ?", [
+    patch.title ?? r.title,
+    patch.message ?? r.message,
+    patch.data === undefined ? r.data : JSON.stringify(patch.data),
+    id,
+  ]);
+  return toAlert((await first<AlertDbRow>(db, "SELECT * FROM alerts WHERE id = ?", [id]))!);
+}
+
+/** Alerts created at or after a time, oldest first. */
+export async function alertsSince(db: SqlDriver, sinceIso: string, filter: { namespace?: string; ownerPrefix?: string } = {}): Promise<Alert[]> {
+  const where = ["created_at >= ?"];
+  const params: SqlValue[] = [sinceIso];
+  if (filter.namespace) {
+    where.push("namespace = ?");
+    params.push(filter.namespace);
+  }
+  if (filter.ownerPrefix) {
+    where.push("owner_ref LIKE ?");
+    params.push(`${filter.ownerPrefix}%`);
+  }
+  return (await db.all<AlertDbRow>(`SELECT * FROM alerts WHERE ${where.join(" AND ")} ORDER BY id`, params)).map(toAlert);
+}
+
 /**
  * Push every alert not yet sent, as one notification. Pushing never blocks
  * recording: a failure is kept on the alerts and retried next time.
@@ -51,7 +84,7 @@ export async function dismissAlert(db: SqlDriver, id: number, now: Date): Promis
  * doesn't end in a flood of stale prices.
  */
 export async function sendPendingAlerts(db: SqlDriver, notifier: Notifier | null, now: Date, opts: { click?: string } = {}): Promise<{ sent: number; error?: string }> {
-  const pending = (await db.all<AlertDbRow>("SELECT * FROM alerts WHERE notified_at IS NULL AND dismissed_at IS NULL ORDER BY id")).map(toAlert);
+  const pending = (await db.all<AlertDbRow>("SELECT * FROM alerts WHERE notified_at IS NULL AND dismissed_at IS NULL AND push_skipped IS NULL ORDER BY id")).map(toAlert);
   if (pending.length === 0) return { sent: 0 };
   const stale = new Date(now.getTime() - 2 * 86400_000).toISOString();
   const fresh = pending.filter((a) => a.created_at >= stale);
@@ -71,7 +104,7 @@ export async function sendPendingAlerts(db: SqlDriver, notifier: Notifier | null
   }
 }
 
-const ORDER: Record<string, number> = { trip_best: 0, below_target: 1, new_low: 2, watch_error: 3, summary: 4 };
+const ORDER: Record<string, number> = { trip_best: 0, below_target: 1, deal: 2, new_low: 3, watch_error: 4, summary: 5 };
 
 /** One push for many alerts: the most important first, then a line each. */
 export function composePush(alerts: Alert[]): { title: string; message: string; tags: string[]; priority: number } {

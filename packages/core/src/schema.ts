@@ -20,6 +20,17 @@ CREATE TABLE trips (
 );
 `,
   },
+  {
+    id: "travel:0002_hotel_profiles",
+    sql: `
+CREATE TABLE hotel_profiles (
+  key TEXT PRIMARY KEY,
+  name TEXT,
+  profile TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`,
+  },
 ];
 
 /** Every migration for the hub's database, watch core first. */

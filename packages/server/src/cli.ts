@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { checkAndNotify, describeTrip, getTrip, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, shortDate } from "@travel-hub/core";
+import { changesSince, checkAndNotify, describeTrip, getTrip, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, sendAgentPush, shortDate } from "@travel-hub/core";
 import { formatMoney, listAlerts, listWatches } from "@travel-hub/watch";
 import { type AppContext, openContext, subscribeUrl } from "./context.ts";
 import { APP_PATH, appBuildBlocker, buildDashboard, buildMacApp } from "./macApp.ts";
@@ -23,6 +23,10 @@ const HELP = `Travel Hub
   th watches                 every watch with its latest check
   th alerts                  recent alerts
   th notify setup|test|show  phone notifications through ntfy
+  th notify send --title T --message M [--click URL] [--priority 1-5]
+                             send one push to the phone (for agents; the topic stays in the Keychain)
+  th changes --since <ISO time|YYYY-MM-DD> [--trip <id|slug>]
+                             what changed in watched prices since then, as JSON
   th schedule install|uninstall|status
   th mcp-register            register the MCP server with Claude Code (user scope)
   th app                     build Travel Hub.app into ~/Applications
@@ -56,6 +60,7 @@ async function check(args: string[]): Promise<number> {
       }
       for (const o of run.outcomes) log(`${o.status === "ok" ? "ok   " : "FAIL "} #${o.watch_id} ${o.label}: ${o.status === "ok" ? `${o.quotes} prices, ${o.alerts} alerts` : o.error}`);
       for (const a of run.trip_alerts) log(`trip ${a.title}: ${a.message}`);
+      for (const a of run.deal_alerts) log(`deal ${a.title}: ${a.message}`);
       if (run.push.sent) log(`pushed ${run.push.sent} alert(s)`);
       if (run.push.error) log(`push failed: ${run.push.error}`);
       return run.outcomes.some((o) => o.status === "error") ? 2 : 0;
@@ -128,6 +133,19 @@ Keep the topic private: anyone who knows it can read these alerts.`);
       if (!topic) throw new Error("Not set up yet. Run: npm run th -- notify setup");
       await ntfyNotifier(topic).send({ title: "Travel Hub test", message: "Price alerts will arrive here.", tags: ["airplane"], priority: 3 });
       console.log("Sent. It should be on your phone within a few seconds.");
+      return 0;
+    }
+    if (sub === "send") {
+      const flag = (name: string) => {
+        const i = args.indexOf(`--${name}`);
+        return i >= 0 ? args[i + 1] : undefined;
+      };
+      const title = flag("title");
+      const message = flag("message");
+      if (!title || !message) throw new Error("Usage: th notify send --title T --message M [--click URL] [--priority 1-5]");
+      const priority = flag("priority");
+      const a = await sendAgentPush(ctx.deps, { title, message, click: flag("click"), priority: priority === undefined ? undefined : Number(priority) }, "cli");
+      console.log(`Sent (alert #${a.id}).`);
       return 0;
     }
     if (sub === "show") {
@@ -223,6 +241,17 @@ export async function main(args: string[]): Promise<number> {
       });
     case "notify":
       return notify(rest);
+    case "changes":
+      return withContext(async (ctx) => {
+        const at = (name: string) => {
+          const i = rest.indexOf(`--${name}`);
+          return i >= 0 ? rest[i + 1] : undefined;
+        };
+        const since = at("since");
+        if (!since) throw new Error("Usage: th changes --since <ISO time|YYYY-MM-DD> [--trip <id|slug>]");
+        console.log(JSON.stringify(await changesSince(ctx.deps.db, { since, trip: at("trip") }, ctx.deps.now()), null, 1));
+        return 0;
+      });
     case "schedule":
       return schedule(rest);
     case "mcp-register":

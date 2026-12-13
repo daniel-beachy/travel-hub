@@ -12,13 +12,22 @@ export function toolPath(tool: "fli" | "stays"): string {
   return join(VENV, "bin", tool);
 }
 
+/** py/th_py.py runs fli/stays like their CLIs and keeps the Google fields they drop (price insights, deals, prices with taxes). */
+export const EXTRAS_SCRIPT = join(REPO_ROOT, "py", "th_py.py");
+
+/** The searches that go through th_py.py; everything else runs the library's own CLI. */
+export function usesExtras(tool: "fli" | "stays", args: string[]): boolean {
+  return (tool === "fli" && args[0] === "flights") || (tool === "stays" && args[0] === "search");
+}
+
 /** Runs the Python price CLIs from the repo's .venv (made by `th setup`). */
 export function createPyTools(): ToolRunner {
   async function exec(tool: "fli" | "stays", args: string[]): Promise<string> {
     const bin = toolPath(tool);
     if (!existsSync(bin)) throw new Error(`${tool} isn't installed. Run: npm run th -- setup`);
     try {
-      const { stdout } = await run(bin, args, {
+      const viaExtras = usesExtras(tool, args) && existsSync(EXTRAS_SCRIPT);
+      const { stdout } = await run(viaExtras ? join(VENV, "bin", "python") : bin, viaExtras ? ["-I", EXTRAS_SCRIPT, tool, ...args] : args, {
         timeout: TIMEOUT_MS,
         maxBuffer: 32 * 1024 * 1024,
         env: { ...process.env, COLUMNS: "200", NO_COLOR: "1", PYTHONIOENCODING: "utf-8" },
