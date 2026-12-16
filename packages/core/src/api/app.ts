@@ -8,6 +8,7 @@ import { type Deps, NAMESPACE } from "../deps.ts";
 import { tripOverview } from "../overview.ts";
 import type { RankOptions } from "../ranking.ts";
 import { getTrip, listTrips, tripOwner } from "../trips.ts";
+import { getWake } from "../wake.ts";
 
 export interface AppDeps extends Deps {
   /** Server status: schedule, notifier, Python tools. */
@@ -85,6 +86,8 @@ export function createApp(deps: AppDeps) {
     const body = (await c.req.json().catch(() => ({}))) as { people?: unknown };
     return c.json({ people: await setPeople(deps.db, body.people) });
   });
+
+  app.get("/agency/wake", async (c) => c.json(await getWake(deps.db)));
 
   app.get("/hub-health", async (c) => c.json(await hubHealth(deps)));
 

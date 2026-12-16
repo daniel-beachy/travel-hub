@@ -32,6 +32,19 @@ function People() {
   );
 }
 
+function Wake() {
+  const q = useGet<{ enabled: boolean; cooldown_hours: number }>("/api/agency/wake");
+  if (!q.data) return null;
+  return (
+    <Row label="Early wake-ups" ok={q.data.enabled ? true : null}>
+      {q.data.enabled
+        ? `On: when one of the team's price tripwires fires on a trip being planned, the hub starts a trip lead run right away (at most once per trip every ${q.data.cooldown_hours} hours). Otherwise the team runs on its schedule.`
+        : "Off: the team runs on its schedule, and a tripwire only pushes to your phone. To let a tripwire start a trip lead run, sign in the claude command line once (run claude in Terminal, then /login), then run"}{" "}
+      {!q.data.enabled && <Cmd>npm run th -- agency wake on</Cmd>}
+    </Row>
+  );
+}
+
 function Row({ label, ok, children }: { label: string; ok: boolean | null; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-3 border-t border-line-soft px-4 py-3 first:border-t-0 max-sm:grid-cols-1 max-sm:gap-1">
@@ -129,6 +142,7 @@ export function Setup() {
           The names the travel team plans for. The desk and trip pages offer them when you answer a question or leave a note.
           <People />
         </Row>
+        <Wake />
         <Row label="Claude" ok={null}>
           Claude Code planning sessions use Travel Hub's tools for live searches, date comparisons and saved trips. If they can't see them, run <Cmd>npm run th -- mcp-register</Cmd>
         </Row>

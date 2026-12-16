@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { changesSince, checkAndNotify, describeTrip, getTrip, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, sendAgentPush, shortDate } from "@travel-hub/core";
+import { changesSince, checkAndNotify, describeTrip, getTrip, getWake, setWake, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, sendAgentPush, shortDate } from "@travel-hub/core";
 import { formatMoney, listAlerts, listWatches } from "@travel-hub/watch";
 import { type AppContext, openContext, subscribeUrl } from "./context.ts";
 import { APP_PATH, appBuildBlocker, buildDashboard, buildMacApp } from "./macApp.ts";
@@ -8,7 +8,9 @@ import { NTFY_TOPIC_KEY, newTopic, ntfyNotifier } from "./ntfy.ts";
 import { installPyTools, pyToolVersions } from "./pyTools.ts";
 import { claudeAddArgs, defaultPlistOptions, installSchedule, registerWithClaudeCode, scheduleLoaded, uninstallSchedule } from "./schedule.ts";
 import { DEFAULT_PORT, startServer } from "./serve.ts";
+import { tripsRoot } from "./notebookStore.ts";
 import { hubStatus } from "./status.ts";
+import { claudeBin, claudeSignedIn, wakeTeam } from "./wake.ts";
 
 const HELP = `Travel Hub
 
@@ -27,6 +29,9 @@ const HELP = `Travel Hub
                              send one push to the phone (for agents; the topic stays in the Keychain)
   th changes --since <ISO time|YYYY-MM-DD> [--trip <id|slug>]
                              what changed in watched prices since then, as JSON
+  th agency wake on|off|status
+                             let a tripwire on a planning trip start a trip lead run early
+                             (needs the claude command line signed in to your plan)
   th schedule install|uninstall|status
   th mcp-register            register the MCP server with Claude Code (user scope)
   th app                     build Travel Hub.app into ~/Applications
@@ -63,12 +68,43 @@ async function check(args: string[]): Promise<number> {
       for (const a of run.deal_alerts) log(`deal ${a.title}: ${a.message}`);
       if (run.push.sent) log(`pushed ${run.push.sent} alert(s)`);
       if (run.push.error) log(`push failed: ${run.push.error}`);
+      await wakeTeam(ctx.deps, [...run.alerts, ...run.trip_alerts], { tripsRoot: tripsRoot(ctx.paths.root), logs: ctx.paths.logs, log }).catch((err) =>
+        log(`wake failed: ${err instanceof Error ? err.message : String(err)}`),
+      );
       return run.outcomes.some((o) => o.status === "error") ? 2 : 0;
     } catch (err) {
       log(err instanceof Error ? err.message : String(err));
       return scheduled ? 0 : 1;
     }
   }, log);
+}
+
+async function agency(args: string[]): Promise<number> {
+  const [sub, arg] = args;
+  if (sub !== "wake") throw new Error("Usage: th agency wake on|off|status");
+  return withContext(async (ctx) => {
+    if (arg === "on" || arg === "off") {
+      if (arg === "on") {
+        const bin = claudeBin();
+        if (!bin) throw new Error("The claude command line isn't installed (npm install -g @anthropic-ai/claude-code).");
+        const signed = claudeSignedIn(bin);
+        if (!signed.ok) throw new Error(`The claude command line isn't signed in: ${signed.message}\nRun \`claude\` in Terminal, type /login, then try again.`);
+      }
+      const w = await setWake(ctx.deps.db, { enabled: arg === "on" });
+      console.log(w.enabled ? `On: a tripwire on a planning trip starts a trip lead run, at most once per trip every ${w.cooldown_hours} hours.` : "Off: the team runs only on its schedule.");
+      return 0;
+    }
+    const w = await getWake(ctx.deps.db);
+    const bin = claudeBin();
+    console.log(`Wake: ${w.enabled ? "on" : "off"} · cooldown ${w.cooldown_hours}h · instructions ${w.instructions}`);
+    console.log(`Trips folder: ${tripsRoot(ctx.paths.root) ?? "none (set TH_TRIPS_DIR)"}`);
+    console.log(`claude: ${bin ?? "not installed"}`);
+    if (bin && arg === "test") {
+      const signed = claudeSignedIn(bin);
+      console.log(`Signed in: ${signed.ok ? "yes" : `no (${signed.message})`}`);
+    }
+    return 0;
+  });
 }
 
 async function trip(args: string[]): Promise<number> {
@@ -252,6 +288,8 @@ export async function main(args: string[]): Promise<number> {
         console.log(JSON.stringify(await changesSince(ctx.deps.db, { since, trip: at("trip") }, ctx.deps.now()), null, 1));
         return 0;
       });
+    case "agency":
+      return agency(rest);
     case "schedule":
       return schedule(rest);
     case "mcp-register":

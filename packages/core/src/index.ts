@@ -21,3 +21,4 @@ export * from "./ratings.ts";
 export * from "./schema.ts";
 export * from "./tripAlerts.ts";
 export * from "./trips.ts";
+export * from "./wake.ts";
