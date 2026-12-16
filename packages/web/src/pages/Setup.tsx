@@ -2,7 +2,35 @@ import { useState } from "react";
 import { api } from "../api.ts";
 import { Card, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
 import { ago, moment } from "../lib/format.ts";
-import { useStatus } from "../lib/hooks.ts";
+import { useGet, useSend, useStatus } from "../lib/hooks.ts";
+
+/** Who the team plans for: names offered for answers and notes. Kept in the private database. */
+function People() {
+  const saved = useGet<{ people: string[] }>("/api/people").data?.people;
+  const [text, setText] = useState<string | null>(null);
+  const send = useSend((people: string[]) => api<{ people: string[] }>("/api/people", { people }, "PUT"));
+  const value = text ?? saved?.join(", ") ?? "";
+  const names = value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const changed = saved !== undefined && names.join(",") !== saved.join(",");
+  return (
+    <form
+      className="mt-1.5 flex flex-wrap items-center gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send.mutate(names, { onSuccess: () => setText(null) });
+      }}
+    >
+      <input className="field min-w-[14rem]" value={value} onChange={(e) => setText(e.target.value)} placeholder="First names, separated by commas" aria-label="Who's traveling" />
+      <button type="submit" className="btn" disabled={!changed || send.isPending}>
+        Save
+      </button>
+      {send.isSuccess && !changed && <span className="text-[12px] text-muted">Saved.</span>}
+    </form>
+  );
+}
 
 function Row({ label, ok, children }: { label: string; ok: boolean | null; children: React.ReactNode }) {
   return (
@@ -96,6 +124,10 @@ export function Setup() {
               {f.label}: {f.error}
             </div>
           ))}
+        </Row>
+        <Row label="Who's traveling" ok={null}>
+          The names the travel team plans for. The desk and trip pages offer them when you answer a question or leave a note.
+          <People />
         </Row>
         <Row label="Claude" ok={null}>
           Claude Code planning sessions use Travel Hub's tools for live searches, date comparisons and saved trips. If they can't see them, run <Cmd>npm run th -- mcp-register</Cmd>

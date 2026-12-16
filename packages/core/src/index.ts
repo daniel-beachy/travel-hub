@@ -1,3 +1,4 @@
+export * from "./agency.ts";
 export * from "./api/app.ts";
 export * from "./changes.ts";
 export * from "./check.ts";
@@ -5,8 +6,10 @@ export * from "./dates.ts";
 export * from "./dealAlerts.ts";
 export * from "./deals.ts";
 export * from "./deps.ts";
+export * from "./desk.ts";
 export * from "./hotels.ts";
 export * from "./mcp/server.ts";
+export * from "./notebook.ts";
 export * from "./mcp/tools.ts";
 export * from "./overview.ts";
 export * from "./present.ts";

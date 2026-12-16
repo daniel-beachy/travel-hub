@@ -3,6 +3,7 @@ import { migrate } from "@travel-hub/watch";
 import { createKeychainStore } from "./keychain.ts";
 import { acquireCheckLock } from "./lock.ts";
 import { openNodeDatabase } from "./nodeDriver.ts";
+import { fsNotebookStore, tripsRoot } from "./notebookStore.ts";
 import { loadNotifier, ntfyServer } from "./ntfy.ts";
 import { type DataPaths, dataPaths, ensureDataDirs } from "./paths.ts";
 import { createPyTools } from "./pyTools.ts";
@@ -33,6 +34,8 @@ export async function openContext(opts: { log?: (line: string) => void } = {}): 
     log: opts.log,
     lock: () => acquireCheckLock(paths.lock),
   };
+  const trips = tripsRoot(paths.root);
+  if (trips) deps.notebook = fsNotebookStore(trips);
   return { deps, paths, secrets, topic, close: db.close };
 }
 

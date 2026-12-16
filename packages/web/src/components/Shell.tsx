@@ -2,13 +2,15 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import type { Alert } from "../api.ts";
 import { useGet } from "../lib/hooks.ts";
-import { BellIcon, EyeIcon, GearIcon, MoonIcon, SunIcon, TripIcon } from "./icons.tsx";
+import { BellIcon, DeskIcon, EyeIcon, GearIcon, HealthIcon, MoonIcon, SunIcon, TripIcon } from "./icons.tsx";
 
 const NAV = [
-  { to: "/", label: "Trips", icon: TripIcon },
-  { to: "/watches", label: "Watches", icon: EyeIcon },
-  { to: "/alerts", label: "Alerts", icon: BellIcon },
-  { to: "/setup", label: "Setup", icon: GearIcon },
+  { to: "/", label: "Desk", icon: DeskIcon, phone: true },
+  { to: "/trips", label: "Trips", icon: TripIcon, phone: true },
+  { to: "/watches", label: "Watches", icon: EyeIcon, phone: false },
+  { to: "/health", label: "Health", icon: HealthIcon, phone: true },
+  { to: "/alerts", label: "Alerts", icon: BellIcon, phone: true },
+  { to: "/setup", label: "Setup", icon: GearIcon, phone: true },
 ] as const;
 
 function useTheme(): [string, () => void] {
@@ -33,7 +35,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside className="fixed inset-y-0 left-0 hidden w-52 flex-col border-r border-line bg-panel md:flex">
         <div className="px-5 pt-6 pb-5">
           <div className="font-serif text-[19px] leading-none tracking-tight">Travel Hub</div>
-          <div className="mt-1.5 text-xs text-faint">Prices and plans</div>
+          <div className="mt-1.5 text-xs text-faint">Your travel agency</div>
         </div>
         <nav className="flex flex-1 flex-col gap-0.5 px-2.5" aria-label="Main">
           {NAV.map(({ to, label, icon: Icon }) => (
@@ -73,7 +75,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="mx-auto max-w-[1120px] px-4 pt-5 pb-24 md:px-8 md:pt-8 md:pb-12">{children}</main>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
-        {NAV.map(({ to, label, icon: Icon }) => (
+        {NAV.filter((n) => n.phone).map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
@@ -145,7 +147,7 @@ export function ErrorNote({ error, back }: { error: unknown; back?: { to: string
 }
 
 export function NotFound() {
-  return <ErrorNote error={Object.assign(new Error("Not found"), { status: 404 })} back={{ to: "/", label: "Back to trips" }} />;
+  return <ErrorNote error={Object.assign(new Error("Not found"), { status: 404 })} back={{ to: "/", label: "Back to the desk" }} />;
 }
 
 export function Loading() {

@@ -40,7 +40,8 @@ export function useCheckNow() {
   });
 }
 
-export function useSend<T>(fn: (input: never) => Promise<T>) {
+/** A write that refreshes everything on screen when it settles. */
+export function useSend<I, T>(fn: (input: I) => Promise<T>) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: fn, onSettled: () => client.invalidateQueries() });
+  return useMutation<T, Error, I>({ mutationFn: fn, onSettled: () => client.invalidateQueries() });
 }

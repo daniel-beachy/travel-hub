@@ -15,6 +15,18 @@ export const TripIcon = () => (
     <circle cx="16.5" cy="14.5" r="1.8" fill="currentColor" stroke="none" />
   </Icon>
 );
+export const DeskIcon = () => (
+  <Icon>
+    <path d="M3 7.5h14v8.5H3z" />
+    <path d="M7.5 7.5V5.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2" />
+    <path d="M3 11.5h14" />
+  </Icon>
+);
+export const HealthIcon = () => (
+  <Icon>
+    <path d="M2.5 10.5h3.5l2-4 3 8 2-4h4.5" />
+  </Icon>
+);
 export const EyeIcon = () => (
   <Icon>
     <path d="M2.5 10S5.2 5 10 5s7.5 5 7.5 5-2.7 5-7.5 5-7.5-5-7.5-5z" />

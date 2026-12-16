@@ -1,6 +1,9 @@
 import { dismissAlert, getWatch, InvalidInput, listAlerts, listSeries, listWatches, NotFound, seriesHistory, setActive, setTarget } from "@travel-hub/watch";
 import { Hono } from "hono";
+import { addNote, answerQuestion, getPeople, listFindings, listNotes, listQuestions, listRuns, setPeople, tripPicks, updateFinding } from "../agency.ts";
 import { checkAndNotify } from "../check.ts";
+import { agencyDesk, hubHealth } from "../desk.ts";
+import { notebookFile, tripFolder, tripNotebook } from "../notebook.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
 import { tripOverview } from "../overview.ts";
 import type { RankOptions } from "../ranking.ts";
@@ -72,6 +75,67 @@ export function createApp(deps: AppDeps) {
       sort: q.sort === "total" ? "total" : "per_night",
     };
     return c.json(await tripOverview(deps, c.req.param("id"), opts));
+  });
+
+  app.get("/desk", async (c) => c.json(await agencyDesk(deps)));
+
+  app.get("/people", async (c) => c.json({ people: await getPeople(deps.db) }));
+
+  app.put("/people", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { people?: unknown };
+    return c.json({ people: await setPeople(deps.db, body.people) });
+  });
+
+  app.get("/hub-health", async (c) => c.json(await hubHealth(deps)));
+
+  app.get("/runs", async (c) => c.json({ runs: await listRuns(deps.db, { limit: Number(c.req.query("limit") ?? 100) }) }));
+
+  /** The trip's notebook (brief, journal, research, presentations) and the team's work on it. */
+  app.get("/trips/:id/notebook", async (c) => {
+    const trip = await getTrip(deps.db, c.req.param("id"));
+    const now = deps.now();
+    const all = await listFindings(deps.db, now, { trip_id: trip.id, all: true, limit: 200 });
+    const open = new Set((await listFindings(deps.db, now, { trip_id: trip.id })).map((f) => f.id));
+    return c.json({
+      notebook: await tripNotebook(deps.notebook, trip),
+      findings: all.filter((f) => open.has(f.id)),
+      closed_findings: all.filter((f) => !open.has(f.id)).slice(0, 30),
+      questions: await listQuestions(deps.db, { trip_id: trip.id, status: "all" }),
+      notes: await listNotes(deps.db, { trip_id: trip.id }),
+      runs: await listRuns(deps.db, { trip_id: trip.id, limit: 20 }),
+      picks: await tripPicks(deps.db, trip.id),
+    });
+  });
+
+  app.get("/trips/:id/file", async (c) => {
+    const trip = await getTrip(deps.db, c.req.param("id"));
+    return c.json(await notebookFile(deps.notebook, trip, c.req.query("path") ?? ""));
+  });
+
+  /** A presentation's self-contained page, opened from the trip's notebook. */
+  app.get("/trips/:id/presentation/:dir", async (c) => {
+    const trip = await getTrip(deps.db, c.req.param("id"));
+    const dir = c.req.param("dir");
+    if (!/^[\w.-]+$/.test(dir)) throw new InvalidInput("Bad folder name");
+    const folder = deps.notebook ? await tripFolder(deps.notebook, trip) : null;
+    const html = folder && deps.notebook ? await deps.notebook.read(folder, `${dir}/index.html`) : null;
+    if (html === null) throw new NotFound("No presentation there");
+    return c.html(html);
+  });
+
+  app.post("/questions/:id/answer", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { answer?: string; by?: string; drop?: boolean };
+    return c.json({ question: await answerQuestion(deps.db, Number(c.req.param("id")), { answer: body.answer, by: body.by, drop: body.drop === true }, deps.now()) });
+  });
+
+  app.patch("/findings/:id", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { status?: string; snoozed_until?: string };
+    return c.json({ finding: await updateFinding(deps.db, Number(c.req.param("id")), body, deps.now()) });
+  });
+
+  app.post("/notes", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { trip?: string | number; text?: string; author?: string };
+    return c.json({ note: await addNote(deps.db, body, deps.now()) });
   });
 
   app.get("/watches", async (c) => {

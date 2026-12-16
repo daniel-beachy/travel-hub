@@ -96,6 +96,8 @@ export interface TripSpec {
   /** Per leg id: the place name for the nights after that leg when there's no stay (e.g. "Porto"). */
   gap_places?: Record<string, string>;
   alerts?: TripAlerts;
+  /** The trip's notebook folder (brief, journal, research) under the trips root. Default: a folder named like the slug, or one whose travel-hub-trip.json has this slug. */
+  folder?: string;
   /** Check intervals in minutes. */
   intervals?: { flights?: number; stays?: number };
 }
@@ -248,6 +250,7 @@ export function validateSpec(input: unknown): TripSpec {
     gap_notes: s.gap_notes && typeof s.gap_notes === "object" ? Object.fromEntries(Object.entries(s.gap_notes).filter(([, v]) => typeof v === "string")) : undefined,
     gap_places: s.gap_places && typeof s.gap_places === "object" ? Object.fromEntries(Object.entries(s.gap_places).filter(([, v]) => typeof v === "string")) : undefined,
     alerts: validateAlerts(s.alerts),
+    folder: typeof s.folder === "string" && /^[\w.-]+$/.test(s.folder) ? s.folder : undefined,
     intervals: { flights: s.intervals?.flights ?? 360, stays: s.intervals?.stays ?? 720 },
   };
 }

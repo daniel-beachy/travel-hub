@@ -1,4 +1,5 @@
 import type { Notifier, SqlDriver } from "@travel-hub/watch";
+import type { NotebookStore } from "./notebook.ts";
 
 /** Runs one of the Python price tools and returns its parsed JSON output. */
 export interface ToolRunner {
@@ -17,6 +18,8 @@ export interface Deps {
   log?: (line: string) => void;
   /** Take the one-check-at-a-time lock; null when another run holds it. */
   lock?: () => (() => void) | null;
+  /** Trip folders (brief, journal, research) outside the repo; absent in tests and demos. */
+  notebook?: NotebookStore;
 }
 
 export const NAMESPACE = "travel";

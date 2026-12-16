@@ -5,7 +5,8 @@ import { NAMESPACE } from "./deps.ts";
 import { type HotelProfile, hotelLinks, hotelProfiles } from "./hotels.ts";
 import { type FlightDetail, type FlightOption, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
-import { loadRankInputs, type RankOptions, type RankResult, rankTrip, storedOptions } from "./ranking.ts";
+import { tripPicks } from "./agency.ts";
+import { type HotelPick, loadRankInputs, type RankOptions, type RankResult, rankTiers, rankTrip, storedOptions, type Tier } from "./ranking.ts";
 import { rateWatch } from "./ratings.ts";
 import { getTrip, legLayoverLimit, type Trip, tripOwner } from "./trips.ts";
 
@@ -56,6 +57,9 @@ export interface HotelRow {
 export interface TripOverview {
   trip: Trip;
   ranking: RankResult;
+  /** The best whole trip per meal plan, plus the agents' best-value pick. */
+  tiers: Tier[];
+  picks: HotelPick[];
   legs: { id: string; label: string; watch: Watch | null; fares: FareCell[] }[];
   stays: { id: string; label: string; watch: Watch | null; check_ins: string[]; hotels: HotelRow[] }[];
   alerts: Alert[];
@@ -88,7 +92,10 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
   const trip = await getTrip(deps.db, idOrSlug);
   const watches = await listWatches(deps.db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) });
   const byOwner = new Map(watches.map((w) => [w.owner_ref, w]));
-  const ranking = rankTrip(trip.spec, await loadRankInputs(deps.db, trip), opts);
+  const inputs = await loadRankInputs(deps.db, trip);
+  const ranking = rankTrip(trip.spec, inputs, opts);
+  const picks = await tripPicks(deps.db, trip.id);
+  const tiers = rankTiers(trip.spec, inputs, opts, picks);
 
   const legs: TripOverview["legs"] = [];
   for (const leg of trip.spec.legs) {
@@ -157,5 +164,5 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
   }
 
   const alerts = await listAlerts(deps.db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id), limit: 20 });
-  return { trip, ranking, legs, stays, alerts };
+  return { trip, ranking, tiers, picks, legs, stays, alerts };
 }

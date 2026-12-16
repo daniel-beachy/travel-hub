@@ -104,13 +104,13 @@ export async function sendPendingAlerts(db: SqlDriver, notifier: Notifier | null
   }
 }
 
-const ORDER: Record<string, number> = { trip_best: 0, below_target: 1, deal: 2, new_low: 3, watch_error: 4, summary: 5 };
+const ORDER: Record<string, number> = { trip_best: 0, below_target: 1, deal: 2, new_low: 3, watch_error: 4, results_drop: 4, summary: 5 };
 
 /** One push for many alerts: the most important first, then a line each. */
 export function composePush(alerts: Alert[]): { title: string; message: string; tags: string[]; priority: number } {
   const sorted = [...alerts].sort((a, b) => (ORDER[a.kind] ?? 9) - (ORDER[b.kind] ?? 9) || a.id - b.id);
   const top = sorted[0]!;
-  const errorsOnly = sorted.every((a) => a.kind === "watch_error");
+  const errorsOnly = sorted.every((a) => a.kind === "watch_error" || a.kind === "results_drop");
   const title = sorted.length === 1 ? top.title : `${top.title} (+${sorted.length - 1} more)`;
   const lines = sorted.slice(0, 12).map((a) => (sorted.length === 1 ? a.message : `• ${a.title}: ${a.message}`));
   if (sorted.length > 12) lines.push(`…and ${sorted.length - 12} more in Travel Hub`);

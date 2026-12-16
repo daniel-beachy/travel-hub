@@ -6,6 +6,7 @@ import { CheckNowButton } from "../components/CheckNow.tsx";
 import { DealMark, dealWorthShowing, HotelLinks, HotelProfileView } from "../components/Deal.tsx";
 import { ExternalIcon } from "../components/icons.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
+import { PlanTab, TeamTab, TierCards, useTeamCount } from "../components/TripTabs.tsx";
 import { ago, clock, day, dayShort, daysIn, duration, money, plural, stopsLabel, tripRange } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
 
@@ -27,6 +28,8 @@ export function Trip() {
   const from = params.get("from") ?? "";
   const nonstop = params.get("nonstop") === "1";
   const sort = params.get("sort") === "total" ? "total" : "per_night";
+  const tab = params.get("tab") === "plan" ? "plan" : params.get("tab") === "team" ? "team" : "prices";
+  const teamCount = useTeamCount(id);
   const setParam = (key: string, value: string) =>
     setParams(
       (p) => {
@@ -48,9 +51,9 @@ export function Trip() {
   if (sort === "total") q.set("sort", "total");
   const { data, error, isLoading } = useGet<Overview>(`/api/trips/${encodeURIComponent(id)}?${q}`);
 
-  if (error) return <ErrorNote error={error} back={{ to: "/", label: "Back to trips" }} />;
+  if (error) return <ErrorNote error={error} back={{ to: "/trips", label: "Back to trips" }} />;
   if (isLoading || !data) return <Loading />;
-  const { trip, ranking, legs, stays, alerts } = data;
+  const { trip, ranking, tiers, legs, stays, alerts } = data;
   const firstLeg = trip.spec.legs[0]!;
   const lastLeg = trip.spec.legs.at(-1)!;
   const lastChecked = [...legs.map((l) => l.watch?.last_checked_at), ...stays.map((s) => s.watch?.last_checked_at)].filter(Boolean).sort().at(-1) ?? null;
@@ -75,6 +78,33 @@ export function Trip() {
       >
         <CheckNowButton trip={trip.slug} />
       </PageHeader>
+
+      <div className="mb-4 flex gap-1 border-b border-line" role="tablist" aria-label="Trip sections">
+        {(
+          [
+            ["prices", "Prices"],
+            ["plan", "Plan & research"],
+            ["team", "Team"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13.5px] max-sm:min-h-11 ${tab === k ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"}`}
+            onClick={() => setParam("tab", k === "prices" ? "" : k)}
+          >
+            {label}
+            {k === "team" && teamCount > 0 && <span className="num rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-[18px] text-accent-ink">{teamCount}</span>}
+          </button>
+        ))}
+      </div>
+
+      {tab === "plan" && <PlanTab slug={trip.slug} />}
+      {tab === "team" && <TeamTab slug={trip.slug} />}
+      {tab === "prices" && (
+        <>
 
       {errors.length > 0 && (
         <p role="alert" className="mb-4 rounded-md border border-alert bg-alert-wash px-3 py-2 text-[13px]">
@@ -115,7 +145,7 @@ export function Trip() {
           Nonstop where offered
         </label>
         {filtered && (
-          <button type="button" className="tap text-[13px] text-accent hover:underline" onClick={() => setParams({}, { replace: true })}>
+          <button type="button" className="tap text-[13px] text-accent hover:underline" onClick={() => setParams(tab === "prices" ? {} : { tab }, { replace: true })}>
             Clear filters
           </button>
         )}
@@ -123,6 +153,8 @@ export function Trip() {
       {nonstop && <p className="-mt-2 mb-4 text-[12px] text-muted">Each day that has a nonstop is priced as the nonstop; days without one keep their cheapest connection, so some options still have stops.</p>}
 
       <div className="grid gap-4">
+        <TierCards tiers={tiers} sort={sort} hotels={hotels} />
+
         <Card
           title="Best whole trips"
           action={
@@ -196,6 +228,8 @@ export function Trip() {
           <AlertList alerts={alerts.slice(0, 8)} empty="No alerts yet. The first check sets the baseline; drops after that alert." />
         </Card>
       </div>
+        </>
+      )}
     </>
   );
 }
@@ -400,7 +434,7 @@ function LengthTable({ data }: { data: Overview }) {
   const minPer = Math.min(...rows.map((r) => r.per_night_cents));
   return (
     <Card title="Cost by trip length" action="Cheapest option of each length, with your filters">
-      <div className="overflow-x-auto px-4 pt-2 pb-3.5">
+      <div className="relative overflow-x-auto px-4 pt-2 pb-3.5">
         <table className="w-full min-w-[420px] text-[13px]">
           <thead>
             <tr className="text-left text-[11.5px] text-muted">
@@ -458,7 +492,7 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
       {fares.length === 0 ? (
         <Empty>No fares yet.</Empty>
       ) : (
-        <div className="overflow-x-auto px-4 pt-2 pb-3.5">
+        <div className="relative overflow-x-auto px-4 pt-2 pb-3.5">
           <table className="w-full text-[13px]" style={{ minWidth: `${90 + routes.length * 120}px` }}>
             <thead>
               <tr className="text-left text-[11.5px] text-muted">
@@ -537,7 +571,7 @@ function StayTable({ stay, spec }: { stay: TripOverview["stays"][number]; spec?:
         <Empty>No hotel prices yet.</Empty>
       ) : (
         <>
-          <div className="overflow-x-auto px-4 pt-2 pb-2">
+          <div className="relative overflow-x-auto px-4 pt-2 pb-2">
             <table className="w-full text-[13px]" style={{ minWidth: `${200 + stay.check_ins.length * 72}px` }}>
               <thead>
                 <tr className="text-left text-[11.5px] text-muted">

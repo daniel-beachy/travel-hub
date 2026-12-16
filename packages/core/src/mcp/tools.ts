@@ -11,10 +11,12 @@ import {
   setSeriesTarget,
   setTarget,
 } from "@travel-hub/watch";
+import { answerQuestion, askQuestion, FINDING_KINDS, FINDING_STATUSES, finishRun, getPeople, handleNote, PRIORITIES, ROLES, RUN_STATUSES, saveFinding, setPeople, setPick, startRun, updateFinding } from "../agency.ts";
 import { changesSince } from "../changes.ts";
 import { type CheckRun, checkAndNotify } from "../check.ts";
 import { isDate, shortDate } from "../dates.ts";
 import { type DealRating, rateDeal } from "../deals.ts";
+import { agencyContext, hubHealth } from "../desk.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
 import { getHotelProfile, type HotelProfilePatch, saysAllInclusive, setHotelProfile } from "../hotels.ts";
 import { type TripOverview, tripOverview } from "../overview.ts";
@@ -489,6 +491,13 @@ export const TOOLS: Tool[] = [
         cheapest: o.ranking.options.map((r) => briefRanked(r, t.spec.travelers, look)),
         combinations_priced: o.ranking.combinations,
         by_length: o.ranking.by_length,
+        tiers: o.tiers.map((tier) => ({
+          tier: tier.id,
+          label: tier.label,
+          hotels: tier.hotels,
+          best: tier.best ? briefRanked(tier.best, t.spec.travelers, look) : null,
+          picks: tier.picks?.map((p) => ({ stay_id: p.stay_id, hotel_key: p.hotel_key, headline: p.headline, score: p.score })),
+        })),
         date_grid: o.ranking.grid,
         missing_prices: o.ranking.missing,
         notes: o.ranking.notes,
@@ -862,6 +871,195 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
     async run({ deps }, args) {
       const a = await dismissAlert(deps.db, int(args, "id", 0, 1, 1e9), deps.now());
       return { id: a.id, dismissed_at: a.dismissed_at };
+    },
+  },
+
+  // ---------- the agency: runs, findings, questions, notes, picks ----------
+  {
+    name: "agency_context",
+    description:
+      "Start here in every scheduled agent run (trip lead, specialists, weekly review, debrief). One call returns what the run needs: the trip, its notebook paths (brief.md and journal.md in the trip's folder: read and update them), when each role last ran (pass that time to changes_since), recent runs' summaries, open findings, open questions, answers the owner gave that aren't folded into the brief yet, notes the owner left for the team, the best-value picks, watch health problems, and the team's usage this week. Leave trip out for the whole agency (the weekly review).",
+    inputSchema: { type: "object", properties: { trip: tripArg } },
+    readOnly: true,
+    async run({ deps }, args) {
+      const t = str(args, "trip");
+      return agencyContext(deps, t ? await getTrip(deps.db, t) : null);
+    },
+  },
+  {
+    name: "start_run",
+    description:
+      "Record that an agent run started; returns run_id for the other agency tools. Pass usage_pct: the weekly plan limit used so far, in percent (read it from the app's usage tool, get_usage, 'Weekly · all models'), so the hub can show what each run used. trigger: schedule, urgent (woken by a price move), owner, or the parent run id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        role: { type: "string", enum: [...ROLES] },
+        trip: tripArg,
+        trigger: { type: "string" },
+        model: { type: "string", description: "e.g. claude-opus-5-5" },
+        session_link: { type: "string", description: "claude:// link that opens this run's session (get_session('self'))" },
+        usage_pct: { type: "number", description: "Weekly limit used at the start, percent" },
+      },
+      required: ["role"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      return { run: await startRun(deps.db, args, deps.now()) };
+    },
+  },
+  {
+    name: "finish_run",
+    description:
+      "Record that a run ended. status: ok (did work), quiet (nothing needed doing; say so in the summary), failed. summary: two or three plain sentences on what it did and found. usage_pct: the weekly limit used at the end (get_usage again). counts: e.g. { findings: 2, questions: 1 }.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        run_id: { type: "integer" },
+        status: { type: "string", enum: RUN_STATUSES.filter((x) => x !== "running") },
+        summary: { type: "string" },
+        usage_pct: { type: "number" },
+        counts: { type: "object" },
+        session_link: { type: "string" },
+      },
+      required: ["run_id"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      return { run: await finishRun(deps.db, args, deps.now()) };
+    },
+  },
+  {
+    name: "save_finding",
+    description:
+      "Raise or refresh something the team found: a deal worth booking, a better hotel, an activity, a logistics problem, a deadline, a risk, an idea. The key makes it raised once (e.g. 'deal:<trip>:<hotel>:<date>'); saving the same key updates it, and one the owner dismissed stays dismissed. Set action only when the owner should do something (book, decide, reply): those show under Needs you on the agency desk. detail is Markdown: the reasoning, numbers and sources. priority urgent only when it may vanish within a day.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        key: { type: "string" },
+        trip: tripArg,
+        kind: { type: "string", enum: [...FINDING_KINDS] },
+        title: { type: "string" },
+        detail: { type: "string" },
+        action: { type: "string", description: "What the owner should do, e.g. 'Book by Fri: refundable rate'" },
+        priority: { type: "string", enum: [...PRIORITIES] },
+        due_on: { type: "string", description: "YYYY-MM-DD" },
+        value_cents: { type: "integer", description: "What's at stake (a saving), when known" },
+        links: { type: "object", description: "{ label: URL }" },
+        run_id: { type: "integer" },
+      },
+      required: ["key", "kind", "title"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      return saveFinding(deps.db, args, deps.now());
+    },
+  },
+  {
+    name: "update_finding",
+    description: "Change a finding's status: seen, accepted (the owner will act), done, dismissed, snoozed (with snoozed_until YYYY-MM-DD), or new again.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "integer" }, status: { type: "string", enum: [...FINDING_STATUSES] }, snoozed_until: { type: "string" } },
+      required: ["id", "status"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      return { finding: await updateFinding(deps.db, Number(args.id), args, deps.now()) };
+    },
+  },
+  {
+    name: "ask_question",
+    description:
+      "Ask the owner something the team can't decide alone (a preference, a budget line, a no-go). It shows on the agency desk and the trip page, where the owner answers. Keep it one question; give choices when there are a few clear options, and why when the answer changes the plan. Asking the same open question again returns the existing one.",
+    inputSchema: {
+      type: "object",
+      properties: { trip: tripArg, question: { type: "string" }, why: { type: "string" }, choices: { type: "array", items: { type: "string" } }, run_id: { type: "integer" } },
+      required: ["question"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      return { question: await askQuestion(deps.db, args, deps.now()) };
+    },
+  },
+  {
+    name: "answer_question",
+    description:
+      "Record an answer the owner gave in a session (answer, by: the person's first name), drop a question that no longer matters (drop: true), or mark an answer as folded into the trip's brief (used: true) so later runs don't redo it.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "integer" }, answer: { type: "string" }, by: { type: "string" }, drop: { type: "boolean" }, used: { type: "boolean" } },
+      required: ["id"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      return { question: await answerQuestion(deps.db, Number(args.id), args, deps.now()) };
+    },
+  },
+  {
+    name: "handle_note",
+    description: "Mark a note the owner left for the team (agency_context's notes_from_owner) as handled, with a one-line reply the dashboard shows under it.",
+    inputSchema: { type: "object", properties: { id: { type: "integer" }, reply: { type: "string" }, run_id: { type: "integer" } }, required: ["id"] },
+    readOnly: false,
+    async run({ deps }, args) {
+      return { note: await handleNote(deps.db, Number(args.id), args, deps.now()) };
+    },
+  },
+  {
+    name: "set_pick",
+    description:
+      "Set the team's best-value hotel for one stay of a trip, weighing the whole experience, not only price: reviews, location against the plans (e.g. the dive shop), meal plan, refundability, the owners' feedback and their style. The trip page shows it as the Best value tier, priced door to door, with the headline and reasoning. ranking: the value order for the stay's hotels, best first ([{ key, score 0-10, note }]); score: the pick's 0-10. clear: true removes the pick.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        trip: tripArg,
+        stay_id: { type: "string" },
+        hotel_key: { type: "string" },
+        headline: { type: "string", description: "One line, e.g. 'All-inclusive on the reef, 10 min to the dive shop'" },
+        reasoning: { type: "string", description: "Markdown: why this one, what it beats and what it gives up" },
+        score: { type: "number" },
+        ranking: { type: "array", items: { type: "object" } },
+        run_id: { type: "integer" },
+        clear: { type: "boolean" },
+      },
+      required: ["trip", "stay_id"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      const trip = await getTrip(deps.db, str(args, "trip", true));
+      return { pick: await setPick(deps.db, trip, args, deps.now()) };
+    },
+  },
+  {
+    name: "set_people",
+    description: "Set who the team plans for, by first name (the owner and whoever usually travels with them). The dashboard offers these names for answering questions and leaving notes. Without people, returns the current list.",
+    inputSchema: { type: "object", properties: { people: { type: "array", items: { type: "string" } } } },
+    readOnly: false,
+    async run({ deps }, args) {
+      return { people: args.people === undefined ? await getPeople(deps.db) : await setPeople(deps.db, args.people) };
+    },
+  },
+  {
+    name: "hub_health",
+    description:
+      "Health of every flight and hotel watch (failures, late checks, checks returning far fewer results or prices than usual) and of the agent runs (late, failed or stuck). Each watch has a level (ok, warn, bad, paused), plain reasons, and its last 20 checks' result counts.",
+    inputSchema: { type: "object", properties: { problems_only: { type: "boolean" } } },
+    readOnly: true,
+    async run({ deps }, args) {
+      const h = await hubHealth(deps);
+      const watches = (bool(args, "problems_only", false) ? h.watches.filter((w) => w.level === "warn" || w.level === "bad") : h.watches).map((w) => ({
+        watch_id: w.watch.id,
+        label: w.watch.label,
+        trip: w.trip?.slug ?? null,
+        level: w.level,
+        reasons: w.reasons,
+        last_checked_at: w.watch.last_checked_at,
+        results: w.results,
+        usual_results: w.usual_results,
+        priced: w.priced,
+        usual_priced: w.usual_priced,
+        recent: w.history.slice(-8).map((c) => `${c.started_at.slice(5, 16)} ${c.status} ${c.results}/${c.priced}`),
+      }));
+      return { summary: h.summary, watches, agents: h.agents.issues };
     },
   },
   {

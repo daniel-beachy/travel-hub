@@ -1,0 +1,129 @@
+import { InvalidInput, NotFound } from "@travel-hub/watch";
+import type { Trip } from "./trips.ts";
+
+/**
+ * A trip's notebook: the Markdown files its planning sessions and agents keep in
+ * the trip's own folder (outside this repo): brief.md, journal.md, bookings.md,
+ * README.md, research/*.md and presentation/. The hub reads them; it never writes them.
+ */
+export interface NotebookStore {
+  /** Folder names under the trips root. */
+  folders(): Promise<string[]>;
+  /** Files in one folder and its subfolders (one level), as relative paths. */
+  list(folder: string): Promise<{ path: string; size: number; modified: string }[]>;
+  /** A file's text, or null if it doesn't exist. Paths are relative to the folder. */
+  read(folder: string, path: string): Promise<string | null>;
+  /** The folder's absolute path, for agents. */
+  where(folder: string): string;
+}
+
+export interface NotebookFile {
+  path: string;
+  /** The first heading, else the file name. */
+  title: string;
+  /** The first paragraph under the title, trimmed. */
+  summary: string;
+  size: number;
+  modified: string;
+}
+
+export interface Notebook {
+  folder: string | null;
+  /** Absolute path of the trip's folder (for agents and "open in Finder"). */
+  path: string | null;
+  /** The main files' text, when present. */
+  brief: string | null;
+  journal: string | null;
+  bookings: string | null;
+  readme: string | null;
+  research: NotebookFile[];
+  presentations: { folder: string; title: string; summary: string; artifact_url: string | null; has_html: boolean; modified: string }[];
+  other: NotebookFile[];
+}
+
+const SAFE = /^(?!.*\.\.)[\w.-]+(\/[\w.-]+)?$/;
+
+export function safePath(path: string): string {
+  if (!SAFE.test(path) || !/\.(md|html|json)$/.test(path)) throw new InvalidInput("Only .md, .html and .json files in the trip's folder can be read");
+  return path;
+}
+
+function describe(path: string, text: string, size: number, modified: string): NotebookFile {
+  const lines = text.split("\n");
+  const h = lines.find((l) => /^#\s/.test(l));
+  const title = h ? h.replace(/^#\s+/, "").trim() : (path.split("/").pop() ?? path).replace(/\.md$/, "").replace(/[-_]/g, " ");
+  const after = h ? lines.slice(lines.indexOf(h) + 1) : lines;
+  const para = after.find((l) => l.trim() && !/^(#|\||-{3}|```|>)/.test(l.trim())) ?? "";
+  const summary = para
+    .replace(/^\s*\d{4}-\d{2}-\d{2}\s*·\s*/, "")
+    .replace(/\*\*|`|_/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\s*\((?:\.\.?\/|~\/)[^)]*\)/g, "")
+    .replace(/(?:\.\.?\/)+(?:[\w-]+\/)*[\w-]+(?:\.md)?\/?/g, (m) => (m.replace(/\/$/, "").split("/").pop() ?? m).replace(/\.md$/, "").replace(/[-_]/g, " "))
+    .replace(/\s+([,.;:])/g, "$1")
+    .trim()
+    .slice(0, 240);
+  return { path, title, summary, size, modified };
+}
+
+/** Which folder holds this trip: spec.folder, a folder named like the slug, or one whose travel-hub-trip.json names the trip (slug or name). */
+export async function tripFolder(store: NotebookStore, trip: Trip): Promise<string | null> {
+  const folders = await store.folders();
+  if (trip.spec.folder && folders.includes(trip.spec.folder)) return trip.spec.folder;
+  if (folders.includes(trip.slug)) return trip.slug;
+  for (const f of folders) {
+    const raw = await store.read(f, "travel-hub-trip.json");
+    if (!raw) continue;
+    try {
+      const j = JSON.parse(raw) as { slug?: string; id_or_slug?: string | number; name?: string };
+      if (j.slug === trip.slug || j.id_or_slug === trip.slug || j.id_or_slug === trip.id || (j.name && j.name === trip.name)) return f;
+    } catch {
+      // Not JSON: skip it.
+    }
+  }
+  return null;
+}
+
+export async function tripNotebook(store: NotebookStore | undefined, trip: Trip): Promise<Notebook> {
+  const empty: Notebook = { folder: null, path: null, brief: null, journal: null, bookings: null, readme: null, research: [], presentations: [], other: [] };
+  if (!store) return empty;
+  const folder = await tripFolder(store, trip);
+  if (!folder) return empty;
+  const files = await store.list(folder);
+  const read = (p: string) => (files.some((f) => f.path === p) ? store.read(folder, p) : Promise.resolve(null));
+  const nb: Notebook = { ...empty, folder, path: store.where(folder), brief: await read("brief.md"), journal: await read("journal.md"), bookings: await read("bookings.md"), readme: await read("README.md") };
+  const main = new Set(["brief.md", "journal.md", "bookings.md", "README.md"]);
+  const presDirs = new Set<string>();
+  for (const f of files) {
+    if (!f.path.endsWith(".md")) {
+      if (f.path.endsWith("/index.html")) presDirs.add(f.path.split("/")[0]!);
+      continue;
+    }
+    if (main.has(f.path)) continue;
+    const text = (await store.read(folder, f.path)) ?? "";
+    const d = describe(f.path, text, f.size, f.modified);
+    if (f.path.startsWith("research/")) nb.research.push(d);
+    else if (!f.path.endsWith("/README.md") || !files.some((x) => x.path === f.path.replace("README.md", "index.html"))) nb.other.push(d);
+  }
+  // The research folder's own README is its index: list it first.
+  nb.research.sort((a, b) => Number(b.path === "research/README.md") - Number(a.path === "research/README.md") || a.path.localeCompare(b.path));
+  for (const dir of presDirs) {
+    const readme = files.find((f) => f.path === `${dir}/README.md`);
+    const html = files.find((f) => f.path === `${dir}/index.html`)!;
+    const text = readme ? ((await store.read(folder, readme.path)) ?? "") : "";
+    const d = describe(`${dir}/README.md`, text, readme?.size ?? 0, readme?.modified ?? html.modified);
+    const url = /https:\/\/claude\.ai\/artifact\/[\w-]+/.exec(text)?.[0] ?? null;
+    nb.presentations.push({ folder: dir, title: readme ? d.title : dir, summary: d.summary, artifact_url: url, has_html: true, modified: html.modified });
+  }
+  return nb;
+}
+
+/** One file from the trip's folder, for the dashboard. */
+export async function notebookFile(store: NotebookStore | undefined, trip: Trip, path: string): Promise<{ path: string; text: string }> {
+  if (!store) throw new NotFound("No trips folder is set up");
+  const folder = await tripFolder(store, trip);
+  if (!folder) throw new NotFound(`No folder found for ${trip.slug}`);
+  const text = await store.read(folder, safePath(path));
+  if (text === null) throw new NotFound(`No file ${path}`);
+  return { path, text };
+}

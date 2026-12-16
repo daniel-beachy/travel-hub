@@ -13,7 +13,8 @@ const INSTRUCTIONS = `Travel Hub is the user's own trip-planning toolkit and pri
 Use it for anything it can answer while planning: live flight searches, cheapest fares across a date window (flight_dates), comparing destinations (compare_destinations), hotel searches, and saved trips with their whole-trip ranking.
 Money is integer cents. Flight prices are the total for every passenger searched. Hotel prices are Google's nightly price, usually before taxes and fees; stay totals are nightly × nights.
 A saved trip (save_trip) watches its legs and stays on a schedule, keeps history and pushes alerts to the user's phone. trip_overview gives the cheapest door-to-door combinations with a breakdown; start there for a saved trip.
-Prices come from scraping-style APIs that can break or lag; say so when results look wrong, and send the user to the booking link to confirm before they book.`;
+Prices come from scraping-style APIs that can break or lag; say so when results look wrong, and send the user to the booking link to confirm before they book.
+The hub is also the office of the user's travel agency: scheduled agent runs start with agency_context, record themselves with start_run/finish_run, and report through save_finding (things found; an action when the user should act), ask_question, handle_note and set_pick (the best-value hotel). hub_health says whether the price watches are working.`;
 
 type Id = string | number | null;
 interface Request {

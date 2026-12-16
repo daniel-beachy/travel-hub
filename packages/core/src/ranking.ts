@@ -110,6 +110,22 @@ export interface RankOptions {
   hotel?: string;
   /** Prefer nonstop fares where one exists (priced as the nonstop). */
   nonstop?: boolean;
+  /** Only hotels on this meal plan ("room_only" includes hotels whose plan isn't checked yet). */
+  meals?: MealTier;
+  /** Price these stays at these hotels (stay id → hotel key), e.g. the agents' best-value pick. */
+  stay_hotels?: Record<string, string>;
+}
+
+/** Hotel tiers by meal plan. */
+export type MealTier = "all_inclusive" | "breakfast" | "room_only";
+export const MEAL_TIERS: { id: MealTier; label: string }[] = [
+  { id: "all_inclusive", label: "All-inclusive" },
+  { id: "breakfast", label: "Breakfast included" },
+  { id: "room_only", label: "Room only" },
+];
+
+export function mealTier(m: Meals | "unknown"): MealTier {
+  return m === "all_inclusive" ? "all_inclusive" : m === "breakfast" ? "breakfast" : "room_only";
 }
 
 export interface RankResult {
@@ -126,6 +142,9 @@ export interface RankResult {
 
 function hotelOk(h: StayOption, stay: StaySpec, opts: RankOptions): boolean {
   if (h.total_cents === null) return false;
+  const fixed = opts.stay_hotels?.[stay.id];
+  if (fixed) return h.key === fixed;
+  if (opts.meals && mealTier(mealsFor(stay, h)) !== opts.meals) return false;
   if (opts.hotel) return h.key === opts.hotel;
   if (stay.shortlist?.length) return stay.shortlist.includes(h.key);
   if (stay.min_rating !== undefined && (h.rating ?? 0) < stay.min_rating) return false;
@@ -324,6 +343,65 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
     checked_at: inputs.checked_at,
     notes,
   };
+}
+
+/** The agents' best-value hotel for one stay, with why. */
+export interface HotelPick {
+  stay_id: string;
+  hotel_key: string;
+  headline: string;
+  reasoning: string;
+  /** 0–10 value score, when the agent gave one. */
+  score: number | null;
+  /** The agents' value order for the stay's hotels, best first. */
+  ranking: { key: string; score?: number; note?: string }[];
+  set_at: string;
+  run_id: number | null;
+}
+
+export interface Tier {
+  id: MealTier | "pick";
+  label: string;
+  /** The best whole trip in this tier (per night or total, as sorted), or null when no hotel fits. */
+  best: RankedTrip | null;
+  /** Hotels priced in this tier across the trip's stays. */
+  hotels: number;
+  /** For the best-value tier: the picks behind it. */
+  picks?: HotelPick[];
+}
+
+/**
+ * The best whole trip at each meal plan, plus the agents' best-value pick, so a cheap
+ * room-only hotel doesn't hide every other way to do the trip.
+ */
+export function rankTiers(spec: TripSpec, inputs: RankInputs, opts: RankOptions = {}, picks: HotelPick[] = []): Tier[] {
+  if (spec.stays.length === 0) return [];
+  const base = { ...opts, limit: 1, hotel: undefined, meals: undefined, stay_hotels: undefined };
+  const count = (match: (h: StayOption, stay: StaySpec) => boolean) => {
+    const keys = new Set<string>();
+    for (const stay of spec.stays)
+      for (const hotels of inputs.stays.get(stay.id)?.values() ?? [])
+        for (const h of hotels) if (hotelOk(h, stay, base) && match(h, stay)) keys.add(`${stay.id}:${h.key}`);
+    return keys.size;
+  };
+  const tiers: Tier[] = MEAL_TIERS.map((t) => ({
+    id: t.id,
+    label: t.label,
+    best: rankTrip(spec, inputs, { ...base, meals: t.id }).options[0] ?? null,
+    hotels: count((h, stay) => mealTier(mealsFor(stay, h)) === t.id),
+  }));
+  const usable = picks.filter((p) => spec.stays.some((s) => s.id === p.stay_id));
+  if (usable.length) {
+    const stay_hotels = Object.fromEntries(usable.map((p) => [p.stay_id, p.hotel_key]));
+    tiers.unshift({
+      id: "pick",
+      label: "Best value",
+      best: rankTrip(spec, inputs, { ...base, stay_hotels }).options[0] ?? null,
+      hotels: usable.length,
+      picks: usable,
+    });
+  }
+  return tiers;
 }
 
 /** Every option a flight observation kept. */

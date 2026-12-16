@@ -1,6 +1,7 @@
 export * from "./alerts.ts";
 export * from "./driver.ts";
 export * from "./errors.ts";
+export * from "./health.ts";
 export * from "./migrate.ts";
 export * from "./record.ts";
 export * from "./rules.ts";

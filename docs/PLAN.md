@@ -9,6 +9,7 @@ A local hub that helps plan trips around the best deals:
 1. **A planning toolkit for Claude.** Planning sessions run elsewhere (in the owner's private notes folder) and call the hub's MCP tools for anything it can do: live flight and stay searches, cheapest-date grids, comparing dates and places, whole-trip costs.
 2. **A price watcher.** Watches flights, stays and (later) rentals, courses and pages on a schedule, keeps the history, and pushes alerts when something is worth acting on.
 3. **A dashboard** in a Mac window: ranked whole-trip options, date grids, price history, stays, alerts.
+4. **The agency's office (2026-12-15).** A team of scheduled Claude runs works each trip like professional travel agents: it keeps the trip's brief current, researches deals and value, plans days full of fun with room to rest, learns the owners' style and logs each trip. The hub records their runs, findings and questions, shows them on an agency desk, and watches its own health. See "The agency".
 
 Public code, private data. One person uses it; there are no accounts.
 
@@ -78,6 +79,8 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
   - `alerts.deal_pct` (2026-12-12): how far under the usual price raises a `deal` alert (default 30; null turns deal alerts off).
   - Per stay, `food_note`; per hotel in `hotels`, also `ground` (transfer cost each way for the party, overriding the stay's) and `daily_local_cents` with `daily_local_note` (a daily cost of staying there, e.g. taxis into town).
 - `hotel_profiles` (2026-12-12): research on one hotel, shared by every trip: `key`, `name`, `profile` JSON (`offerings`, `pros`, `cons`, `bed`, `location`, `notes`, `links`). Every hotel also gets links to Google Hotels photos, Google Maps and a TripAdvisor search, so photos and reviews are a click away.
+- Agency tables (2026-12-15): `agent_runs` (role, trip, trigger, model, session link, weekly-limit percent at start and end, summary, counts), `findings` (stable `key`, kind, title, Markdown detail, `action` for the owner, priority, `due_on`, `value_cents`, links, status new/seen/accepted/done/dismissed/snoozed), `questions` (with choices, answer, who answered, when a run folded it into the brief), `team_notes` (the owner's "Tell the team" notes, with the run's reply), `hotel_picks` (per trip and stay: the team's best-value hotel, headline, reasoning, 0–10 score and a value ranking).
+- Trip `folder` (2026-12-15): the trip's notebook folder under the trips root (`TH_TRIPS_DIR`, or the folder above the data folder's link target). Default: a folder named like the slug, or one whose `travel-hub-trip.json` names the trip.
 - Saving a trip creates or updates its watches: one `flight` watch per leg (every from × to × date as series) and one `stay` watch per stay (one search per possible check-in date).
 
 ## Checks and alerts
@@ -91,6 +94,7 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
 - **Deal alerts (2026-12-12):** after a check, any hotel that meets the stay's rating and star filters (shortlisted or not) and any fare at least `alerts.deal_pct` under its usual price raises a `deal` alert: the deepest per hotel or route, at most 5 per check, and not again within 7 days unless it drops further.
 - **Trip rule:** after a run that touched a trip, the trip is re-ranked. `trip_best` fires when the cheapest whole trip drops by the same thresholds, or when a different combination becomes the cheapest.
 - **Notify:** one ntfy push per run that summarizes every alert it raised (title, then a line per alert), so a run with ten new lows is one notification. The ntfy topic is random and kept in the Keychain. Pushes go to `https://ntfy.sh` unless `TH_NTFY_SERVER` says otherwise. Notifying never blocks recording: a failed push is kept on the alert and retried next run. Alerts with `push_skipped` set are never pushed.
+- **Health (2026-12-15):** each watch is `ok`, `warn`, `bad` or `paused`: a failed check, a late watch (over twice its interval), or a check returning 40% fewer results or prices than the median of its previous ten. Two low checks in a row raise one `results_drop` alert a day. Agent runs are flagged when a trip's daily lead run is late, a run failed or one never finished.
 - **Agent pushes (2026-12-12):** `send_push` (MCP) and `th notify send` send one push written by Claude (for the daily deal-watch run) through the same ntfy topic, without the agent touching the Keychain. Each is recorded as an `agent_push` alert; at most 12 a day.
 
 ## Whole-trip ranking
@@ -102,6 +106,7 @@ For each trip, from the latest observation of every series:
 3. Nights at each stay = next leg's departure date − previous leg's arrival date, kept within `min_nights`..`max_nights`. The stay's price is the cheapest shortlisted hotel (or the cheapest hotel meeting the rating and star filters) for that check-in and check-out: Google's nightly price × nights.
 4. Total = fares + bag fees (per airline, per traveler, per flight segment) + ground costs both ways + stays + taxes + food + `home_ground`. Taxes use Google's nightly price with taxes where it gave one (`taxes_source: google`), else the stay's `tax_pct`. A hotel's own transfer and daily costs count when picking the stay's cheapest hotel.
 5. Sorted by total. The API and MCP return the top options with a full breakdown, plus the best total per departure date and origin (the trip's date grid).
+6. **Tiers (2026-12-15):** the best whole trip again with only all-inclusive hotels, only breakfast-included and only room-only (which includes hotels whose plan isn't researched), plus a "Best value" tier priced at the team's pick for each stay. One cheap hotel winning every combination no longer hides the other ways to do the trip.
 
 Missing prices make a combination incomplete; it is shown with what's missing rather than silently dropped from the grid.
 
@@ -114,12 +119,16 @@ Over stdio (`th mcp`), registered once with `claude mcp add --scope user`. Resul
 - **Watches:** `list_watches` (every watch with latest, low, target and series tripwires), `price_history`, `set_target` (a watch's target, or a tripwire on one series or a `prefix*`, with a note), `pause_watch`, `check_now`.
 - **Watching for Claude:** `changes_since` (everything the watches recorded since a time: new lows, moves, new and gone prices, top deals, alerts, with hotel cards), also `th changes --since`; `send_push`, also `th notify send`.
 - **Alerts:** `list_alerts` (with `pushed` and `push_skipped`), `dismiss_alert`, `notify_test`.
+- **The agency (2026-12-15):** `agency_context` (everything a run needs in one call), `start_run` and `finish_run` (with the weekly-limit percent at each end), `save_finding`, `update_finding`, `ask_question`, `answer_question`, `handle_note`, `set_pick`, `hub_health`.
 
 ## Dashboard
 
 Local at `http://127.0.0.1:5210`, and in a Mac window (`Travel Hub.app`, one Swift file like Finance Hub's). Light and dark mode, phone widths too.
 
-- **Trips:** each trip's cheapest options, with the breakdown, deal marks and photo and map links for each hotel; the date grid (total by departure date and origin); each leg's latest prices per date; the stays comparison (hotel × check-in date, coloured by deal rating, with a details row per hotel: links and saved research); fares coloured the same way; recent alerts.
+- **Agency desk (the front page, 2026-12-15):** Needs you (findings with an action and open questions, answered in place), each trip's latest (brief written or not, the lead run's summary, findings), Coming up (deadlines and trip starts), Tell the team, health at a glance, and the team's week with what each role used of the weekly limit.
+- **Health:** every watch's level, reasons and last 20 checks' result counts; the agent runs' problems.
+- **Trip page tabs:** Prices (below), Plan & research (brief, journal, bookings, presentations, research notes rendered from Markdown, trip notes), Team (findings, questions, notes, runs).
+- **Trips:** each trip's tiers ("Ways to do this trip"), its cheapest options, with the breakdown, deal marks and photo and map links for each hotel; the date grid (total by departure date and origin); each leg's latest prices per date; the stays comparison (hotel × check-in date, coloured by deal rating, with a details row per hotel: links and saved research); fares coloured the same way; recent alerts.
 - **Watches:** every watch across all kinds, with last check, latest, low, target and errors. Opens a price-history chart per series.
 - **Alerts:** newest first, dismissable; says when an alert was held back from the phone and why.
 - **Settings:** ntfy setup (topic, subscribe link, test push), schedule status, Python helper status.
@@ -130,7 +139,20 @@ Each ends at a checkpoint where the owner uses it.
 
 1. **M1: watching and dashboard.** Watch core, flight and stay providers, trips and their watches, ranking, ntfy alerts (`new_low`, `below_target`, `trip_best`, `watch_error`), the MCP tools above, launchd, the dashboard and the Mac app, then a `ui-qa` quality pass. Checkpoint: choosing and booking the first trip's flights with it.
 2. **M2: more sources.** SerpApi fallback, Airbnb listings, offers recorded through MCP with page-change watches, a weekly summary push, another quality pass.
-3. **Later, each approved separately:** activities and schedules (free time, transport), an offline trip guide, open-ended discovery (a rough month but no destination yet), cruises, a public demo on synthetic data, and moving the watch core into a shared package for a retail price tracker.
+3. **Agency A (2026-12-15): the office.** Tiers, the health page and `results_drop` alerts, the agency tables and MCP tools, the agency desk, the trip page's Plan & research and Team tabs; quality pass.
+4. **Agency B: the team.** Role instructions in the owner's notes (folding in the daily deal watch), the scheduled lead, weekly review and debrief tasks (registered with Mac Hub), the interview and debrief recipes, the brief and journal templates, the style profile, the usage budget.
+5. **Agency C:** the owners' hotel feedback on profiles, refundable vs lowest price, a bookings and itinerary section with a fit check. **Agency D:** the private offline trip guide.
+6. **Later, each approved separately:** activities and schedules (free time, transport), an offline trip guide, open-ended discovery (a rough month but no destination yet), cruises, a public demo on synthetic data, and moving the watch core into a shared package for a retail price tracker.
+
+## The agency
+
+Approved 2026-12-15. Shapes follow Finance Hub's advisor plan, so both hubs work alike.
+
+- **The team:** scheduled Claude tasks on the owner's plan, on this Mac. A **trip lead** runs daily for each trip being planned: it calls `agency_context`, reads the brief and journal, checks `changes_since` its last run and the deadlines, decides whether there's real work, and hands it to **specialists** as subagents (deals, lodging, activities, logistics, itinerary check). A **weekly review** does a deeper research pass and writes the weekly digest. Lifecycle runs: an **interview** session that writes the brief with the owners, the pre-trip checkup, and a **debrief** two days after return that updates the journal and the style profile.
+- **Waking:** on the clock, not hourly. The hub's free checks (every 30 minutes) are the watchers; a price move that may vanish within a day is what should wake a run early. Starting a run from the hub (`claude -p` from launchd) is a spike, shared with Finance Hub's M10 spike.
+- **Memory:** the trip's `brief.md` and `journal.md` and a travel style profile live in the owner's private notes; the hub holds runs, findings, questions, notes and picks. Instructions for each role live with the notes too, not in this repo.
+- **Reaching the owner:** a Mac Hub alert only when there's a decision or a booking; a phone push only if a price may vanish within a day; a weekly digest.
+- **Usage:** every run records the weekly-limit percent at its start and end (the app's usage tool), and the desk shows the week's total by role. Start generous and trim from the numbers.
 
 ## When the plan is wrong
 
