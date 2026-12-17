@@ -15,7 +15,7 @@ Public code, private data. One person uses it; there are no accounts.
 
 ## Architecture
 
-Same shape as Finance Hub (`~/AI_PROJECTS/finance-hub/docs/APP.md`):
+Same shape as Finance Hub (`~/projects/finance-hub/docs/APP.md`):
 
 | Package | What |
 |---|---|

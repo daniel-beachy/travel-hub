@@ -6,7 +6,7 @@ A local travel hub: price watching and trip research, with an MCP server so Clau
 
 - Project note (status, design agreed, decisions): `/Users/dbeachy/Library/Mobile Documents/iCloud~md~obsidian/Documents/obsidian-vault/70 Claude/AI Projects/Travel Hub.md`
 - Playbook: `AI Projects Playbook.md` in the same vault folder.
-- The working example of a local hub: `~/AI_PROJECTS/finance-hub` (`CLAUDE.md`, `docs/APP.md`).
+- The working example of a local hub: `~/projects/finance-hub` (`CLAUDE.md`, `docs/APP.md`).
 
 ## Hard rules
 
