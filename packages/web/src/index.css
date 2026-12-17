@@ -84,6 +84,36 @@ html[data-shell="mac"]::-webkit-scrollbar {
   display: none;
 }
 
+/*
+ * Inside Travel Hub.app the title bar is see-through and the page runs under it
+ * (packages/server/macos/TravelHub.swift sets --titlebar). Nothing clickable sits
+ * in that strip: a fixed band in the page's color covers it, the sidebar's color
+ * reaches up under the traffic lights, and content starts below it.
+ */
+html[data-shell="mac"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--titlebar, 0px);
+  background: var(--panel);
+  z-index: 40;
+}
+html[data-shell="mac"] .shell-header {
+  padding-top: calc(0.625rem + var(--titlebar, 0px));
+}
+@media (min-width: 48rem) {
+  html[data-shell="mac"] body::before {
+    background: var(--page);
+  }
+  html[data-shell="mac"] .shell-side {
+    z-index: 50;
+    padding-top: var(--titlebar, 0px);
+  }
+  html[data-shell="mac"] .shell-main {
+    padding-top: calc(2rem + var(--titlebar, 0px));
+  }
+}
+
 body {
   background: var(--page);
   color: var(--ink);

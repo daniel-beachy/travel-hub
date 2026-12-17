@@ -63,12 +63,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     buildMenu()
+    // The title bar is see-through and the page runs to the top edge, so the window reads as one surface
+    // (as in Ancestry Hub). The page keeps the strip under the traffic lights clear (--titlebar, in
+    // packages/web/src/index.css) and a drag strip on top moves the window.
+    window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+      backing: .buffered, defer: false)
+    window.title = "Travel Hub"
+    window.titleVisibility = .hidden
+    window.titlebarAppearsTransparent = true
+    window.titlebarSeparatorStyle = .none
+    window.minSize = NSSize(width: 380, height: 480)
+    window.tabbingMode = .disallowed
+    window.backgroundColor = NSColor(srgbRed: 0x0e / 255, green: 0x10 / 255, blue: 0x13 / 255, alpha: 1)
+    let titlebar = max(28, window.frame.height - window.contentLayoutRect.height)
+
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .default()
-    // Tell the page it is inside the app, so it can drop the page scroll bar.
+    // Tell the page it is inside the app, so it can drop the page scroll bar and leave room for the title bar.
     configuration.userContentController.addUserScript(
       WKUserScript(
-        source: "document.documentElement.dataset.shell = 'mac';",
+        source: "document.documentElement.dataset.shell = 'mac';"
+          + "document.documentElement.style.setProperty('--titlebar', '\(Int(titlebar))px');",
         injectionTime: .atDocumentStart, forMainFrameOnly: true))
     webView = WKWebView(frame: .zero, configuration: configuration)
     webView.navigationDelegate = self
@@ -76,15 +93,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     webView.allowsBackForwardNavigationGestures = true
     webView.allowsMagnification = true
 
-    window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable],
-      backing: .buffered, defer: false)
-    window.title = "Travel Hub"
-    window.minSize = NSSize(width: 380, height: 480)
-    window.tabbingMode = .disallowed
-    window.backgroundColor = NSColor(srgbRed: 0x0e / 255, green: 0x10 / 255, blue: 0x13 / 255, alpha: 1)
-    window.contentView = webView
+    let content = NSView(frame: NSRect(origin: .zero, size: window.frame.size))
+    webView.frame = content.bounds
+    webView.autoresizingMask = [.width, .height]
+    content.addSubview(webView)
+    let drag = TitlebarDrag(frame: NSRect(x: 0, y: content.bounds.height - titlebar, width: content.bounds.width, height: titlebar))
+    drag.autoresizingMask = [.width, .minYMargin]
+    content.addSubview(drag)
+    window.contentView = content
     window.center()
     window.setFrameAutosaveName("TravelHubMain")
     window.makeKeyAndOrderFront(nil)
@@ -428,3 +444,18 @@ let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 app.run()
+
+/// The see-through title bar's strip: drags the window, and a double-click zooms or minimizes it as System Settings says.
+final class TitlebarDrag: NSView {
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 2 {
+      switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+      case "Minimize": window?.performMiniaturize(nil)
+      case "None": break
+      default: window?.performZoom(nil)
+      }
+      return
+    }
+    window?.performDrag(with: event)
+  }
+}

@@ -174,7 +174,7 @@ export function PlanTab({ slug }: { slug: string }) {
                 <div className="font-medium">{p.title}</div>
                 {p.summary && <p className="mt-0.5 text-[12.5px] text-muted">{p.summary}</p>}
                 <div className="mt-1.5 flex flex-wrap gap-x-4 text-[12.5px]">
-                  <a className="tap text-accent hover:underline" href={`/api/trips/${encodeURIComponent(slug)}/presentation/${encodeURIComponent(p.folder)}`} target="_blank" rel="noreferrer">
+                  <a className="tap text-accent hover:underline" href={`/api/trips/${encodeURIComponent(slug)}/presentation/${encodeURIComponent(p.folder)}/`} target="_blank" rel="noreferrer">
                     Open the saved copy
                   </a>
                   {p.artifact_url && (

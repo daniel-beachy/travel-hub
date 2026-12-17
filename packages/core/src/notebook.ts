@@ -15,6 +15,34 @@ export interface NotebookStore {
   read(folder: string, path: string): Promise<string | null>;
   /** The folder's absolute path, for agents. */
   where(folder: string): string;
+  /** A presentation's other file (an image, style sheet or script) as bytes, or null. Only the types in ASSET_TYPES. */
+  asset?(folder: string, path: string): Promise<Uint8Array | null>;
+}
+
+/** Files a presentation may load beside its page, with the content type to serve them as. */
+export const ASSET_TYPES: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+  css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  json: "application/json; charset=utf-8",
+  woff2: "font/woff2",
+  woff: "font/woff",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mp3: "audio/mpeg",
+};
+
+/** The content type for a presentation file, or null when it isn't one the hub serves. */
+export function assetType(path: string): string | null {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  return ASSET_TYPES[ext] ?? null;
 }
 
 export interface NotebookFile {

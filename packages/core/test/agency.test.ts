@@ -177,3 +177,29 @@ describe("health", () => {
     expect(late.reasons.join(" ")).toMatch(/No check for/);
   });
 });
+
+describe("presentation files", () => {
+  it("serves the page at a trailing slash and the photos beside it, nothing else", async () => {
+    const { deps } = await setup();
+    const { trip } = await saveTrip(deps.db, { name: "Test trip", spec }, deps.now());
+    const files: Record<string, string> = { "presentation/index.html": '<img src="photos/a.jpg">', "presentation/photos/a.jpg": "JPEG", "presentation/notes.txt": "x" };
+    const notebook: NotebookStore = {
+      ...memNotebook({ [trip.slug]: files }),
+      asset: async (_f, p) => (p in files ? new TextEncoder().encode(files[p]) : null),
+    };
+    const app = createApp({ ...deps, notebook });
+    const base = `/api/trips/${trip.slug}/presentation/presentation`;
+    const bare = await app.request(base);
+    expect(bare.status).toBe(301);
+    expect(bare.headers.get("location")).toBe(`${base}/`);
+    const page = await app.request(`${base}/`);
+    expect(await page.text()).toContain("photos/a.jpg");
+    const photo = await app.request(`${base}/photos/a.jpg`);
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get("content-type")).toBe("image/jpeg");
+    expect(await photo.text()).toBe("JPEG");
+    expect((await app.request(`${base}/notes.txt`)).status).toBe(404);
+    expect((await app.request(`${base}/photos/missing.jpg`)).status).toBe(404);
+    expect((await app.request(`${base}/photos/..%2F..%2Fx.jpg`)).status).toBe(400);
+  });
+});

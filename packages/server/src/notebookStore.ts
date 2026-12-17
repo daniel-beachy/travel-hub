@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { NotebookStore } from "@travel-hub/core";
+import { assetType, type NotebookStore } from "@travel-hub/core";
 
 /**
  * Where trip folders live. TH_TRIPS_DIR if set; otherwise, when the data folder is a
@@ -18,6 +18,8 @@ export function tripsRoot(dataRoot: string): string | null {
 
 const SKIP = new Set(["hub", "node_modules", ".git"]);
 const WANTED = /\.(md|html|json)$/;
+/** The largest presentation file served (a short video at most). */
+const MAX_ASSET = 50 * 1024 * 1024;
 
 /** Read-only access to trip folders: Markdown, HTML and JSON files, one subfolder deep. */
 export function fsNotebookStore(root: string): NotebookStore {
@@ -63,5 +65,17 @@ export function fsNotebookStore(root: string): NotebookStore {
       }
     },
     where: (folder) => inside(folder),
+    async asset(folder, path) {
+      if (!assetType(path)) return null;
+      try {
+        const file = realpathSync(inside(folder, path));
+        if (!file.startsWith(`${realpathSync(join(root, folder))}/`)) return null;
+        const st = statSync(file);
+        if (!st.isFile() || st.size > MAX_ASSET) return null;
+        return new Uint8Array(readFileSync(file));
+      } catch {
+        return null;
+      }
+    },
   };
 }

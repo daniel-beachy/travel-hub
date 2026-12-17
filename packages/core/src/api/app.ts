@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { addNote, answerQuestion, getPeople, listFindings, listNotes, listQuestions, listRuns, setPeople, tripPicks, updateFinding } from "../agency.ts";
 import { checkAndNotify } from "../check.ts";
 import { agencyDesk, hubHealth } from "../desk.ts";
-import { notebookFile, tripFolder, tripNotebook } from "../notebook.ts";
+import { assetType, notebookFile, tripFolder, tripNotebook } from "../notebook.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
 import { tripOverview } from "../overview.ts";
 import type { RankOptions } from "../ranking.ts";
@@ -115,15 +115,30 @@ export function createApp(deps: AppDeps) {
     return c.json(await notebookFile(deps.notebook, trip, c.req.query("path") ?? ""));
   });
 
-  /** A presentation's self-contained page, opened from the trip's notebook. */
-  app.get("/trips/:id/presentation/:dir", async (c) => {
+  /**
+   * A presentation, opened from the trip's notebook. The page lives at …/presentation/<dir>/ (with the slash,
+   * so its relative links resolve) and its photos, styles and scripts beside it at …/presentation/<dir>/<path>.
+   */
+  app.get("/trips/:id/presentation/:dir", (c) => c.redirect(`${c.req.path}/`, 301));
+  app.get("/trips/:id/presentation/:dir/*", async (c) => {
     const trip = await getTrip(deps.db, c.req.param("id"));
     const dir = c.req.param("dir");
-    if (!/^[\w.-]+$/.test(dir)) throw new InvalidInput("Bad folder name");
+    if (!/^[\w.-]+$/.test(dir) || dir.startsWith(".")) throw new InvalidInput("Bad folder name");
+    const prefix = `/presentation/${encodeURIComponent(dir)}/`;
+    const at = c.req.path.indexOf(prefix);
+    const rest = at >= 0 ? decodeURIComponent(c.req.path.slice(at + prefix.length)) : "";
     const folder = deps.notebook ? await tripFolder(deps.notebook, trip) : null;
-    const html = folder && deps.notebook ? await deps.notebook.read(folder, `${dir}/index.html`) : null;
-    if (html === null) throw new NotFound("No presentation there");
-    return c.html(html);
+    if (!folder || !deps.notebook) throw new NotFound("No presentation there");
+    if (rest === "" || rest === "index.html") {
+      const html = await deps.notebook.read(folder, `${dir}/index.html`);
+      if (html === null) throw new NotFound("No presentation there");
+      return c.html(html);
+    }
+    if (rest.split("/").some((part) => part === "" || part === ".." || part.startsWith("."))) throw new InvalidInput("Bad path");
+    const type = assetType(rest);
+    const bytes = type && deps.notebook.asset ? await deps.notebook.asset(folder, `${dir}/${rest}`) : null;
+    if (!type || bytes === null) throw new NotFound("No such file in the presentation");
+    return c.body(bytes as Uint8Array<ArrayBuffer>, 200, { "Content-Type": type, "Cache-Control": "private, max-age=300" });
   });
 
   app.post("/questions/:id/answer", async (c) => {

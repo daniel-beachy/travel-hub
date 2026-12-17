@@ -32,7 +32,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh md:pl-52">
-      <aside className="fixed inset-y-0 left-0 hidden w-52 flex-col border-r border-line bg-panel md:flex">
+      <aside className="shell-side fixed inset-y-0 left-0 hidden w-52 flex-col border-r border-line bg-panel md:flex">
         <div className="px-5 pt-6 pb-5">
           <div className="font-serif text-[19px] leading-none tracking-tight">Travel Hub</div>
           <div className="mt-1.5 text-xs text-faint">Your travel agency</div>
@@ -65,14 +65,14 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <header className="flex items-center justify-between border-b border-line bg-panel px-4 py-2.5 md:hidden">
+      <header className="shell-header flex items-center justify-between border-b border-line bg-panel px-4 py-2.5 md:hidden">
         <div className="font-serif text-[17px] tracking-tight">Travel Hub</div>
         <button type="button" onClick={toggleTheme} className="-mr-2.5 rounded-md p-3 text-muted" aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
           {theme === "dark" ? <SunIcon /> : <MoonIcon />}
         </button>
       </header>
 
-      <main className="mx-auto max-w-[1120px] px-4 pt-5 pb-24 md:px-8 md:pt-8 md:pb-12">{children}</main>
+      <main className="shell-main mx-auto max-w-[1120px] px-4 pt-5 pb-24 md:px-8 md:pt-8 md:pb-12">{children}</main>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
         {NAV.filter((n) => n.phone).map(({ to, label, icon: Icon }) => (

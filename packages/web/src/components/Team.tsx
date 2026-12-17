@@ -175,7 +175,7 @@ export function QuestionCard({ q, trip }: { q: Question; trip?: { slug: string; 
       {q.choices.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {q.choices.map((c) => (
-            <button key={c} type="button" className="btn !min-h-0 px-2 py-0.5 text-[12px]" disabled={send.isPending} onClick={() => send.mutate({ answer: c, by: by || undefined })}>
+            <button key={c} type="button" className="btn !min-h-0 max-w-full !whitespace-normal px-2 py-0.5 text-left text-[12px]" disabled={send.isPending} onClick={() => send.mutate({ answer: c, by: by || undefined })}>
               {c}
             </button>
           ))}
