@@ -1,10 +1,12 @@
 import { dismissAlert, getWatch, InvalidInput, listAlerts, listSeries, listWatches, NotFound, seriesHistory, setActive, setTarget } from "@travel-hub/watch";
 import { Hono } from "hono";
 import { addNote, answerQuestion, getPeople, listFindings, listNotes, listQuestions, listRuns, setPeople, tripPicks, updateFinding } from "../agency.ts";
+import { listBookings, tripPlan } from "../bookings.ts";
 import { checkAndNotify } from "../check.ts";
-import { agencyDesk, hubHealth } from "../desk.ts";
-import { assetType, notebookFile, tripFolder, tripNotebook } from "../notebook.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
+import { agencyDesk, hubHealth } from "../desk.ts";
+import { setHotelFeedback, type Verdict } from "../hotels.ts";
+import { assetType, notebookFile, tripFolder, tripNotebook } from "../notebook.ts";
 import { tripOverview } from "../overview.ts";
 import type { RankOptions } from "../ranking.ts";
 import { getTrip, listTrips, tripOwner } from "../trips.ts";
@@ -76,6 +78,19 @@ export function createApp(deps: AppDeps) {
       sort: q.sort === "total" ? "total" : "per_night",
     };
     return c.json(await tripOverview(deps, c.req.param("id"), opts));
+  });
+
+  /** Bookings by day, the fit check and deadlines. */
+  app.get("/trips/:id/plan", async (c) => {
+    const trip = await getTrip(deps.db, c.req.param("id"));
+    return c.json(tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), deps.now().toISOString().slice(0, 10)));
+  });
+
+  /** One owner's verdict on a hotel: love, like, maybe, no (null removes it). */
+  app.put("/hotels/:key/feedback", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { who?: string; verdict?: Verdict | null; note?: string | null; trip?: string | null; name?: string | null };
+    const profile = await setHotelFeedback(deps.db, c.req.param("key"), { who: body.who ?? "", verdict: body.verdict ?? null, note: body.note, trip: body.trip, name: body.name }, deps.now());
+    return c.json({ profile });
   });
 
   app.get("/desk", async (c) => c.json(await agencyDesk(deps)));

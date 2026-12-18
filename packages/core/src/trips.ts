@@ -28,6 +28,10 @@ export interface HotelInfo {
   /** A daily cost this hotel adds for the party, e.g. taxis to an off-site dive shop. */
   daily_local_cents?: number;
   daily_local_note?: string;
+  /** How much more this hotel's free-cancellation rate costs than Google's lowest, in percent, from a quote (e.g. 19). */
+  refundable_pct?: number;
+  /** Where the refundable quote came from and its deadline, e.g. "Expedia $1,200 vs $1,000, free cancel to Mar 1". */
+  refundable_note?: string;
 }
 
 /** "all": push every alert. "important": push only targets, whole-trip changes and failing checks; new lows and deals are kept for Claude and the dashboard. */
@@ -77,6 +81,8 @@ export interface StaySpec {
   food_note?: string;
   /** By hotel key: what the rate includes, from research. */
   hotels?: Record<string, HotelInfo>;
+  /** The owners book refundable here: price each hotel with its refundable premium (refundable_pct) where known. */
+  refundable?: boolean;
 }
 
 export interface TripSpec {
@@ -205,6 +211,11 @@ export function validateSpec(input: unknown): TripSpec {
       }
       if (h?.daily_local_cents !== undefined) info.daily_local_cents = cents(h.daily_local_cents, `stays[${i}].hotels.${key}.daily_local_cents`);
       if (typeof h?.daily_local_note === "string") info.daily_local_note = h.daily_local_note;
+      if (h?.refundable_pct !== undefined) {
+        if (typeof h.refundable_pct !== "number" || h.refundable_pct < 0 || h.refundable_pct > 100) fail(`stays[${i}].hotels.${key}.refundable_pct must be a percent from 0 to 100`);
+        info.refundable_pct = h.refundable_pct;
+      }
+      if (typeof h?.refundable_note === "string") info.refundable_note = h.refundable_note;
       hotels[key] = info;
     }
     return {
@@ -226,6 +237,7 @@ export function validateSpec(input: unknown): TripSpec {
       food_per_day_cents: st.food_per_day_cents === undefined ? undefined : cents(st.food_per_day_cents, `stays[${i}].food_per_day_cents`),
       food_note: typeof st.food_note === "string" ? st.food_note : undefined,
       hotels,
+      refundable: st.refundable === true ? true : undefined,
     };
   });
   const bag_fees: Record<string, number> = {};

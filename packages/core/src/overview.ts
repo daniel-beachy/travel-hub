@@ -1,11 +1,12 @@
 import { type Alert, listAlerts, listWatches, type SeriesRow, type Watch } from "@travel-hub/watch";
+import { tripPicks } from "./agency.ts";
+import { type Booking, bookedParts, listBookings, type TripPlan, tripPlan } from "./bookings.ts";
 import type { DealRating } from "./deals.ts";
 import type { Deps } from "./deps.ts";
 import { NAMESPACE } from "./deps.ts";
-import { type HotelProfile, hotelLinks, hotelProfiles } from "./hotels.ts";
+import { type HotelProfile, hotelLinks, hotelProfiles, loved, ruledOut } from "./hotels.ts";
 import { type FlightDetail, type FlightOption, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
-import { tripPicks } from "./agency.ts";
 import { type HotelPick, loadRankInputs, type RankOptions, type RankResult, rankTiers, rankTrip, storedOptions, type Tier } from "./ranking.ts";
 import { rateWatch } from "./ratings.ts";
 import { getTrip, legLayoverLimit, type Trip, tripOwner } from "./trips.ts";
@@ -39,6 +40,11 @@ export interface HotelRow {
   /** Photos, map and reviews: Google Hotels, Google Maps, TripAdvisor, plus the profile's own links. */
   links: Record<string, string>;
   profile: HotelProfile | null;
+  /** One of the owners said no: left out of rankings and alerts. */
+  ruled_out: boolean;
+  loved: boolean;
+  /** The owners' booked hotel for this stay. */
+  booked: boolean;
   /** By check-in date: the stay's total and nightly price for that check-in. */
   prices: Record<
     string,
@@ -61,8 +67,10 @@ export interface TripOverview {
   tiers: Tier[];
   picks: HotelPick[];
   legs: { id: string; label: string; watch: Watch | null; fares: FareCell[] }[];
-  stays: { id: string; label: string; watch: Watch | null; check_ins: string[]; hotels: HotelRow[] }[];
+  stays: { id: string; label: string; watch: Watch | null; check_ins: string[]; hotels: HotelRow[]; booking: Booking | null }[];
   alerts: Alert[];
+  /** Bookings, the day-by-day plan and the fit check. */
+  plan: TripPlan;
 }
 
 function fareCell(r: SeriesRow, maxLayoverHours: number | null, deal: DealRating | null): FareCell | null {
@@ -111,6 +119,8 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
   }
 
   const profiles = await hotelProfiles(deps.db);
+  const allBookings = await listBookings(deps.db, trip.id, { includeCancelled: true });
+  const booked = bookedParts(allBookings);
   const stays: TripOverview["stays"] = [];
   for (const stay of trip.spec.stays) {
     const watch = byOwner.get(`${tripOwner(trip.id)}stay:${stay.id}`) ?? null;
@@ -138,6 +148,9 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
             meets_filters: shortlisted || ((stay.min_rating === undefined || (o.rating ?? 0) >= stay.min_rating) && (stay.min_stars === undefined || (o.stars ?? 0) >= stay.min_stars)),
             links: { ...hotelLinks({ key: s.key, name: o.name, fid: o.fid, query: stay.query }), ...(profiles.get(s.key)?.links ?? {}) },
             profile: profiles.get(s.key) ?? null,
+            ruled_out: ruledOut(profiles.get(s.key)),
+            loved: loved(profiles.get(s.key)),
+            booked: booked.stays.get(stay.id)?.hotel_key === s.key,
             prices: {},
           };
           hotels.set(s.key, h);
@@ -156,13 +169,16 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
       }
     }
     const sorted = [...hotels.values()].sort((a, b) => {
+      if (a.booked !== b.booked) return a.booked ? -1 : 1;
       if (a.shortlisted !== b.shortlisted) return a.shortlisted ? -1 : 1;
+      if (a.ruled_out !== b.ruled_out) return a.ruled_out ? 1 : -1;
       const min = (h: HotelRow) => Math.min(...Object.values(h.prices).map((p) => p.nightly_cents ?? Number.POSITIVE_INFINITY));
       return min(a) - min(b);
     });
-    stays.push({ id: stay.id, label: stay.label, watch, check_ins: [...checkIns].sort(), hotels: sorted });
+    stays.push({ id: stay.id, label: stay.label, watch, check_ins: [...checkIns].sort(), hotels: sorted, booking: booked.stays.get(stay.id) ?? null });
   }
 
   const alerts = await listAlerts(deps.db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id), limit: 20 });
-  return { trip, ranking, tiers, picks, legs, stays, alerts };
+  const plan = tripPlan(trip, allBookings, deps.now().toISOString().slice(0, 10));
+  return { trip, ranking, tiers, picks, legs, stays, alerts, plan };
 }

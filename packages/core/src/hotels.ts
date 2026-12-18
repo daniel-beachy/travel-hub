@@ -20,8 +20,26 @@ export interface HotelProfile {
   notes: string | null;
   /** Extra links by label (the hotel's site, a review, a photo album). */
   links: Record<string, string>;
+  /** The owners' own verdicts, one per person, kept across trips. Separate from Claude's pros and cons. */
+  feedback: HotelFeedback[];
   updated_at: string | null;
 }
+
+export type Verdict = "love" | "like" | "maybe" | "no";
+export const VERDICTS: Verdict[] = ["love", "like", "maybe", "no"];
+
+export interface HotelFeedback {
+  who: string;
+  verdict: Verdict;
+  note: string | null;
+  /** The trip they were looking at, when known. */
+  trip: string | null;
+  at: string;
+}
+
+/** A "no" from anyone rules a hotel out of rankings, tiers and deal alerts. */
+export const ruledOut = (p: Pick<HotelProfile, "feedback"> | null | undefined): boolean => !!p?.feedback?.some((f) => f.verdict === "no");
+export const loved = (p: Pick<HotelProfile, "feedback"> | null | undefined): boolean => !!p?.feedback?.some((f) => f.verdict === "love");
 
 export type HotelProfilePatch = Partial<Omit<HotelProfile, "key" | "updated_at">>;
 
@@ -32,7 +50,7 @@ interface ProfileRow {
   updated_at: string;
 }
 
-const empty = (key: string): HotelProfile => ({ key, name: null, offerings: [], pros: [], cons: [], bed: null, location: null, notes: null, links: {}, updated_at: null });
+const empty = (key: string): HotelProfile => ({ key, name: null, offerings: [], pros: [], cons: [], bed: null, location: null, notes: null, links: {}, feedback: [], updated_at: null });
 
 function fromRow(r: ProfileRow): HotelProfile {
   const p = JSON.parse(r.profile) as Partial<HotelProfile>;
@@ -80,6 +98,35 @@ export async function setHotelProfile(db: SqlDriver, key: string, patch: HotelPr
     next.links = links;
   }
   const { key: _k, name, updated_at: _u, ...rest } = next;
+  await db.run(
+    `INSERT INTO hotel_profiles (key, name, profile, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET name = excluded.name, profile = excluded.profile, updated_at = excluded.updated_at`,
+    [key, name, JSON.stringify(rest), now.toISOString()],
+  );
+  return (await getHotelProfile(db, key))!;
+}
+
+/**
+ * Record one person's verdict on a hotel, replacing their earlier one. verdict null
+ * removes their feedback. A "no" rules the hotel out everywhere the hub ranks or alerts.
+ */
+export async function setHotelFeedback(
+  db: SqlDriver,
+  key: string,
+  input: { who: string; verdict: Verdict | null; note?: string | null; trip?: string | null; name?: string | null },
+  now: Date,
+): Promise<HotelProfile> {
+  const who = input.who?.trim();
+  if (!key?.trim()) throw new InvalidInput("key is required");
+  if (!who || who.length > 40) throw new InvalidInput("who is required: the person's name, as set with set_people");
+  if (input.verdict !== null && !VERDICTS.includes(input.verdict)) throw new InvalidInput(`verdict must be one of ${VERDICTS.join(", ")}, or null to remove`);
+  const note = input.note?.trim() || null;
+  if (note && note.length > 1000) throw new InvalidInput("note is too long (1000 characters at most)");
+  const cur = (await getHotelProfile(db, key)) ?? empty(key);
+  const others = cur.feedback.filter((f) => f.who.toLowerCase() !== who.toLowerCase());
+  const feedback = input.verdict === null ? others : [...others, { who, verdict: input.verdict, note, trip: input.trip?.trim() || null, at: now.toISOString() }];
+  const name = cur.name ?? (input.name?.trim() || null);
+  const { key: _k, name: _n, updated_at: _u, ...rest } = { ...cur, feedback };
   await db.run(
     `INSERT INTO hotel_profiles (key, name, profile, updated_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET name = excluded.name, profile = excluded.profile, updated_at = excluded.updated_at`,

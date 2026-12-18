@@ -2,6 +2,7 @@ import { type Alert, addAlert, alertsSince, DEFAULT_DROP, formatMoney, getWatch,
 import { daysBetween, shortDate } from "./dates.ts";
 import type { DealRating } from "./deals.ts";
 import { NAMESPACE } from "./deps.ts";
+import { hotelProfiles, ruledOut } from "./hotels.ts";
 import { parseFlightSeries } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
 import { rateWatch } from "./ratings.ts";
@@ -42,6 +43,7 @@ interface Candidate {
 export async function afterChecks(db: SqlDriver, touched: Watch[], runAlerts: Alert[], now: Date): Promise<Alert[]> {
   const deals: Alert[] = [];
   const trips = new Map<number, Trip>();
+  const profiles = await hotelProfiles(db);
   for (const w of touched) {
     const tripId = tripIdOf(w.owner_ref);
     if (tripId === null) continue;
@@ -75,7 +77,7 @@ export async function afterChecks(db: SqlDriver, touched: Watch[], runAlerts: Al
         const o = row.last_detail as StayOption | null;
         const stayId = /\/stay:([^/]+)$/.exec(watch.owner_ref ?? "")?.[1];
         const stay = trip.spec.stays.find((x) => x.id === stayId);
-        if (!s || !o || !stay || row.last_price_cents === null) continue;
+        if (!s || !o || !stay || row.last_price_cents === null || ruledOut(profiles.get(s.key))) continue;
         const shortlisted = (stay.shortlist ?? []).includes(s.key);
         if (!shortlisted && ((stay.min_rating !== undefined && (o.rating ?? 0) < stay.min_rating) || (stay.min_stars !== undefined && (o.stars ?? 0) < stay.min_stars))) continue;
         candidates.push({

@@ -1,6 +1,8 @@
 import { listSeries, listWatches, type SeriesRow, type SqlDriver, type Watch } from "@travel-hub/watch";
-import { daysBetween } from "./dates.ts";
+import { type Booking, bookedParts, dateOf, listBookings } from "./bookings.ts";
+import { dateSpan, daysBetween } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
+import { hotelProfiles, ruledOut } from "./hotels.ts";
 import { type FlightDetail, type FlightOption, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
 import { type LegSpec, legLayoverLimit, type Meals, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
@@ -14,16 +16,25 @@ export interface LegFare {
   option: FlightOption;
   best_nonstop: FlightOption | null;
   observed_at: string;
+  /** Set when this is the owners' booked flight, priced at what they paid. */
+  booked_id?: number;
 }
+
+/** A hotel price in the ranking: Google's, or the owners' booked stay at what they paid. */
+export type RankHotel = StayOption & { booked_id?: number; booked_meals?: Meals | null };
 
 export interface RankInputs {
   /** By leg id. */
   fares: Map<string, LegFare[]>;
   /** By stay id, then "check_in|check_out": every hotel priced in the latest check. */
-  stays: Map<string, Map<string, StayOption[]>>;
+  stays: Map<string, Map<string, RankHotel[]>>;
   /** Routes × dates with no current price, by leg id. */
   missing: Map<string, string[]>;
   checked_at: { flights: string | null; stays: string | null };
+  /** What's booked, by leg id and stay id: those parts are fixed at what was paid. */
+  booked?: { legs: Map<string, Booking>; stays: Map<string, Booking> };
+  /** Hotels the owners said no to. */
+  ruled_out?: Set<string>;
 }
 
 export interface RankedLeg {
@@ -36,6 +47,7 @@ export interface RankedLeg {
   bag_cents: number;
   option: FlightOption;
   best_nonstop: FlightOption | null;
+  booked_id?: number;
 }
 
 export interface Transfer {
@@ -58,8 +70,14 @@ export interface RankedStay {
   meals: Meals | "unknown";
   meals_note?: string;
   taxes_cents: number;
-  /** "google": Google's price with taxes and fees; "estimate": the stay's tax_pct. */
-  taxes_source: "google" | "estimate";
+  /** "google": Google's price with taxes and fees; "estimate": the stay's tax_pct; "booked": included in what was paid. */
+  taxes_source: "google" | "estimate" | "booked";
+  /** The refundable rate's premium over Google's lowest, for stays booked refundable (in the hotel line of the breakdown). */
+  refundable_cents: number;
+  /** For stays booked refundable: whether the hotel's premium is known. Null otherwise. */
+  refundable: "known" | "unknown" | null;
+  /** Set when this is the owners' booked stay. */
+  booked_id?: number;
   food_cents: number;
   /** Transfers both ways plus any daily cost this hotel adds. */
   ground_cents: number;
@@ -140,10 +158,12 @@ export interface RankResult {
   notes: string[];
 }
 
-function hotelOk(h: StayOption, stay: StaySpec, opts: RankOptions): boolean {
+function hotelOk(h: RankHotel, stay: StaySpec, opts: RankOptions, ruled?: Set<string>): boolean {
   if (h.total_cents === null) return false;
+  if (h.booked_id !== undefined) return true;
   const fixed = opts.stay_hotels?.[stay.id];
   if (fixed) return h.key === fixed;
+  if (ruled?.has(h.key) && opts.hotel !== h.key) return false;
   if (opts.meals && mealTier(mealsFor(stay, h)) !== opts.meals) return false;
   if (opts.hotel) return h.key === opts.hotel;
   if (stay.shortlist?.length) return stay.shortlist.includes(h.key);
@@ -152,8 +172,8 @@ function hotelOk(h: StayOption, stay: StaySpec, opts: RankOptions): boolean {
   return true;
 }
 
-export function mealsFor(stay: StaySpec, h: Pick<StayOption, "key" | "name">): Meals | "unknown" {
-  return stay.hotels?.[h.key]?.meals ?? (/all[\s-]*inclusive/i.test(h.name) ? "all_inclusive" : "unknown");
+export function mealsFor(stay: StaySpec, h: Pick<RankHotel, "key" | "name" | "booked_meals">): Meals | "unknown" {
+  return h.booked_meals ?? stay.hotels?.[h.key]?.meals ?? (/all[\s-]*inclusive/i.test(h.name) ? "all_inclusive" : "unknown");
 }
 
 /** Transfers for one hotel between these airports: the hotel's own cost where set, else the stay's. */
@@ -173,18 +193,32 @@ export function hotelTransfers(stay: StaySpec, key: string, nights: number, inAi
  */
 export function stayCosts(
   stay: StaySpec,
-  h: StayOption,
+  h: RankHotel,
   airports: { in: string | null; out: string | null } = { in: null, out: null },
-): { meals: Meals | "unknown"; taxes: number; taxes_source: "google" | "estimate"; food: number; transfers: Transfer[]; ground: number; all_in: number } {
+): {
+  meals: Meals | "unknown";
+  taxes: number;
+  taxes_source: RankedStay["taxes_source"];
+  refundable_cents: number;
+  refundable: RankedStay["refundable"];
+  food: number;
+  transfers: Transfer[];
+  ground: number;
+  all_in: number;
+} {
   const meals = mealsFor(stay, h);
   const total = h.total_cents ?? 0;
+  const booked = h.booked_id !== undefined;
   const withTaxes = h.nightly_with_taxes_cents && h.nightly_cents && h.nightly_with_taxes_cents >= h.nightly_cents ? h.nightly_with_taxes_cents : null;
-  const taxes = withTaxes ? (withTaxes - h.nightly_cents!) * h.nights : Math.round((total * (stay.tax_pct ?? 0)) / 100);
+  const taxes = booked ? 0 : withTaxes ? (withTaxes - h.nightly_cents!) * h.nights : Math.round((total * (stay.tax_pct ?? 0)) / 100);
+  const pct = stay.hotels?.[h.key]?.refundable_pct;
+  const refundable: RankedStay["refundable"] = !stay.refundable || booked ? null : pct === undefined ? "unknown" : "known";
+  const refundable_cents = refundable === "known" ? Math.round((total * pct!) / 100) : 0;
   const share = meals === "all_inclusive" ? 0 : meals === "breakfast" ? 0.75 : 1;
   const food = Math.round((stay.food_per_day_cents ?? 0) * h.nights * share);
   const transfers = hotelTransfers(stay, h.key, h.nights, airports.in, airports.out);
   const ground = transfers.reduce((s, t) => s + t.cents, 0);
-  return { meals, taxes, taxes_source: withTaxes ? "google" : "estimate", food, transfers, ground, all_in: total + taxes + food + ground };
+  return { meals, taxes, taxes_source: booked ? "booked" : withTaxes ? "google" : "estimate", refundable_cents, refundable, food, transfers, ground, all_in: total + refundable_cents + taxes + food + ground };
 }
 
 const landed = (l: RankedLeg) => l.option.arrive.slice(0, 10);
@@ -227,7 +261,7 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
         fares: chosen.reduce((s, l) => s + l.fare_cents, 0),
         bags: chosen.reduce((s, l) => s + l.bag_cents, 0),
         ground: stays.reduce((s, st) => s + st.ground_cents, 0),
-        stays: stays.reduce((s, st) => s + (st.hotel.total_cents ?? 0), 0),
+        stays: stays.reduce((s, st) => s + (st.hotel.total_cents ?? 0) + st.refundable_cents, 0),
         taxes: stays.reduce((s, st) => s + st.taxes_cents, 0),
         food: stays.reduce((s, st) => s + st.food_cents, 0),
         home: home?.cents ?? 0,
@@ -262,13 +296,28 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
         if (stay) {
           const ground = stay.ground;
           const hasGround = Object.keys(ground).length > 0;
-          if (hasGround && (!(prev.to in ground) || !(f.from in ground))) continue;
-          if (!hasGround && f.from !== prev.to) continue;
-          const nights = daysBetween(arrival, f.date);
-          const minN = opts.min_nights ?? stay.min_nights ?? 1;
-          const maxN = opts.max_nights ?? stay.max_nights ?? 30;
-          if (nights < minN || nights > maxN) continue;
-          const hotels = (inputs.stays.get(stay.id)?.get(`${arrival}|${f.date}`) ?? []).filter((h) => hotelOk(h, stay, opts));
+          // A booked flight is where it is; only open legs must fit the stay's airports.
+          if (prev.booked_id === undefined && f.booked_id === undefined) {
+            if (hasGround && (!(prev.to in ground) || !(f.from in ground))) continue;
+            if (!hasGround && f.from !== prev.to) continue;
+          }
+          const bookedStay = inputs.booked?.stays.get(stay.id);
+          let checkIn = arrival;
+          let checkOut = f.date;
+          if (bookedStay) {
+            // Open legs must meet the booked dates; booked ones are taken as they are (trip_plan flags a mismatch).
+            checkIn = dateOf(bookedStay.starts);
+            checkOut = dateOf(bookedStay.ends!);
+            if (prev.booked_id === undefined && arrival !== checkIn) continue;
+            if (f.booked_id === undefined && f.date !== checkOut) continue;
+          } else {
+            const n = daysBetween(arrival, f.date);
+            const minN = opts.min_nights ?? stay.min_nights ?? 1;
+            const maxN = opts.max_nights ?? stay.max_nights ?? 30;
+            if (n < minN || n > maxN) continue;
+          }
+          const nights = daysBetween(checkIn, checkOut);
+          const hotels = (inputs.stays.get(stay.id)?.get(`${checkIn}|${checkOut}`) ?? []).filter((h) => hotelOk(h, stay, opts, inputs.ruled_out));
           if (hotels.length === 0) continue;
           const sorted = hotels.map((h) => ({ h, c: stayCosts(stay, h, { in: prev.to, out: f.from }) })).sort((a, b) => a.c.all_in - b.c.all_in);
           const { h: hotel, c } = sorted[0]!;
@@ -278,14 +327,17 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
               stay_id: stay.id,
               after_leg: stay.after_leg,
               label: stay.label,
-              check_in: arrival,
-              check_out: f.date,
+              check_in: checkIn,
+              check_out: checkOut,
               nights,
               hotel,
               meals: c.meals,
-              meals_note: stay.hotels?.[hotel.key]?.note,
+              meals_note: hotel.booked_id !== undefined ? undefined : stay.hotels?.[hotel.key]?.note,
               taxes_cents: c.taxes,
               taxes_source: c.taxes_source,
+              refundable_cents: c.refundable_cents,
+              refundable: c.refundable,
+              booked_id: hotel.booked_id,
               food_cents: c.food,
               ground_cents: c.ground,
               transfers: c.transfers,
@@ -294,7 +346,11 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
           ];
         } else if (f.from !== prev.to) continue;
       }
-      walk(i + 1, [...chosen, { leg_id: leg.id, label: leg.label, from: f.from, to: f.to, date: f.date, fare_cents: option.price_cents, bag_cents: bagCents(spec, option), option, best_nonstop: f.best_nonstop }], nextStays);
+      walk(
+        i + 1,
+        [...chosen, { leg_id: leg.id, label: leg.label, from: f.from, to: f.to, date: f.date, fare_cents: option.price_cents, bag_cents: bagCents(spec, option), option, best_nonstop: f.best_nonstop, booked_id: f.booked_id }],
+        nextStays,
+      );
     }
   }
   walk(0, [], []);
@@ -316,7 +372,20 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
     .sort((a, b) => a.nights - b.nights)
     .map((r) => ({ nights: r.nights, total_cents: r.total_cents, per_night_cents: r.per_night_cents, places: r.places, key: r.key }));
   if ((opts.sort ?? "per_night") === "per_night") results.sort((a, b) => a.per_night_cents - b.per_night_cents || a.total_cents - b.total_cents);
+  for (const leg of legs) {
+    const b = inputs.booked?.legs.get(leg.id);
+    if (b) notes.push(`${leg.label}: booked (${b.title}), priced at what you paid${b.price_cents === null ? " (no price recorded: counted as $0)" : ""}.`);
+  }
   for (const stay of spec.stays) {
+    const b = inputs.booked?.stays.get(stay.id);
+    if (b) {
+      notes.push(`${stay.label}: booked at ${b.title}, ${dateSpan(dateOf(b.starts), dateOf(b.ends!))}, priced at what you paid, taxes included${b.price_cents === null ? " (no price recorded: counted as $0)" : ""}.`);
+      continue;
+    }
+    if (stay.refundable) {
+      const unknownPct = (stay.shortlist ?? []).filter((k) => stay.hotels?.[k]?.refundable_pct === undefined);
+      notes.push(`${stay.label}: booked refundable, so hotels include their refundable rate's premium where known${unknownPct.length ? `; not known for ${unknownPct.length} shortlisted hotel${unknownPct.length > 1 ? "s" : ""}, priced at Google's lowest` : ""}.`);
+    }
     if (!inputs.stays.get(stay.id)?.size) notes.push(`No hotel prices yet for ${stay.label}; whole-trip totals need them.`);
     else if (stay.shortlist?.length && !opts.hotel) notes.push(`${stay.label}: priced at the cheapest of ${stay.shortlist.length} shortlisted hotels, counting taxes and food.`);
     if (stay.tax_pct === undefined) notes.push(`${stay.label}: taxes and fees are Google's where it gave a price with taxes; other hotels have no estimate (set tax_pct).`);
@@ -360,7 +429,7 @@ export interface HotelPick {
 }
 
 export interface Tier {
-  id: MealTier | "pick";
+  id: MealTier | "pick" | "booked";
   label: string;
   /** The best whole trip in this tier (per night or total, as sorted), or null when no hotel fits. */
   best: RankedTrip | null;
@@ -377,11 +446,13 @@ export interface Tier {
 export function rankTiers(spec: TripSpec, inputs: RankInputs, opts: RankOptions = {}, picks: HotelPick[] = []): Tier[] {
   if (spec.stays.length === 0) return [];
   const base = { ...opts, limit: 1, hotel: undefined, meals: undefined, stay_hotels: undefined };
+  // Every stay booked: the only tier is what's booked.
+  if (spec.stays.every((s) => inputs.booked?.stays.has(s.id))) return [{ id: "booked", label: "Booked stay + open parts", best: rankTrip(spec, inputs, base).options[0] ?? null, hotels: spec.stays.length }];
   const count = (match: (h: StayOption, stay: StaySpec) => boolean) => {
     const keys = new Set<string>();
     for (const stay of spec.stays)
       for (const hotels of inputs.stays.get(stay.id)?.values() ?? [])
-        for (const h of hotels) if (hotelOk(h, stay, base) && match(h, stay)) keys.add(`${stay.id}:${h.key}`);
+        for (const h of hotels) if (hotelOk(h, stay, base, inputs.ruled_out) && match(h, stay)) keys.add(`${stay.id}:${h.key}`);
     return keys.size;
   };
   const tiers: Tier[] = MEAL_TIERS.map((t) => ({
@@ -413,11 +484,26 @@ export function storedOptions(d: FlightDetail): FlightOption[] {
 export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInputs> {
   const watches = await listWatches(db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) });
   const byOwner = new Map<string, Watch>(watches.map((w) => [w.owner_ref!, w]));
-  const inputs: RankInputs = { fares: new Map(), stays: new Map(), missing: new Map(), checked_at: { flights: null, stays: null } };
+  const booked = bookedParts(await listBookings(db, trip.id));
+  const profiles = await hotelProfiles(db);
+  const inputs: RankInputs = {
+    fares: new Map(),
+    stays: new Map(),
+    missing: new Map(),
+    checked_at: { flights: null, stays: null },
+    booked,
+    ruled_out: new Set([...profiles.values()].filter(ruledOut).map((p) => p.key)),
+  };
   const latest = (a: string | null, b: string | null) => (a && b ? (a > b ? a : b) : (a ?? b));
 
   for (const leg of trip.spec.legs) {
     const w = byOwner.get(`${tripOwner(trip.id)}leg:${leg.id}`);
+    const b = booked.legs.get(leg.id);
+    if (b) {
+      inputs.fares.set(leg.id, [bookedFare(b)]);
+      if (w) inputs.checked_at.flights = latest(inputs.checked_at.flights, w.last_checked_at);
+      continue;
+    }
     const fares: LegFare[] = [];
     const missing: string[] = [];
     if (w) {
@@ -451,7 +537,14 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
 
   for (const stay of trip.spec.stays) {
     const w = byOwner.get(`${tripOwner(trip.id)}stay:${stay.id}`);
-    const pairs = new Map<string, StayOption[]>();
+    const b = booked.stays.get(stay.id);
+    if (b) {
+      const h = bookedHotel(b);
+      inputs.stays.set(stay.id, new Map([[`${h.check_in}|${h.check_out}`, [h]]]));
+      if (w) inputs.checked_at.stays = latest(inputs.checked_at.stays, w.last_checked_at);
+      continue;
+    }
+    const pairs = new Map<string, RankHotel[]>();
     if (w?.last_checked_at) {
       inputs.checked_at.stays = latest(inputs.checked_at.stays, w.last_checked_at);
       const rows: SeriesRow[] = await listSeries(db, w.id);
@@ -470,4 +563,56 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
     inputs.stays.set(stay.id, pairs);
   }
   return inputs;
+}
+
+/** A booked flight as a fare: what was paid, at its booked times. */
+export function bookedFare(b: Booking): LegFare {
+  const flights = (b.flight_numbers ?? "").split(/[\s,/+]+/).filter(Boolean).length;
+  return {
+    series: `booked:${b.id}`,
+    from: b.from!,
+    to: b.to!,
+    date: dateOf(b.starts),
+    option: {
+      price_cents: b.price_cents ?? 0,
+      currency: b.currency,
+      stops: Math.max(0, flights - 1),
+      duration_minutes: 0,
+      airlines: b.airline ? [b.airline] : [],
+      segments: [],
+      depart: b.starts,
+      arrive: b.ends ?? b.starts,
+      booking_url: b.link,
+    },
+    best_nonstop: null,
+    observed_at: b.updated_at,
+    booked_id: b.id,
+  };
+}
+
+/** A booked stay as a hotel price: what was paid, taxes included. */
+export function bookedHotel(b: Booking): RankHotel {
+  const check_in = dateOf(b.starts);
+  const check_out = dateOf(b.ends!);
+  const nights = Math.max(1, daysBetween(check_in, check_out));
+  const total = b.price_cents ?? 0;
+  return {
+    key: b.hotel_key ?? `booking:${b.id}`,
+    name: b.title,
+    nightly_cents: Math.round(total / nights),
+    total_cents: total,
+    nights,
+    currency: b.currency,
+    stars: null,
+    rating: null,
+    reviews: null,
+    amenities: [],
+    deal_pct: null,
+    latitude: null,
+    longitude: null,
+    check_in,
+    check_out,
+    booked_id: b.id,
+    booked_meals: b.meals,
+  };
 }

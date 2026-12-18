@@ -1,5 +1,6 @@
 import { type Alert, first, InvalidInput, type SqlDriver } from "@travel-hub/watch";
 import { type AgentRun, startRun } from "./agency.ts";
+import { BOOKED_QUIET_REASON } from "./bookingAlerts.ts";
 import { getTrip, type Trip } from "./trips.ts";
 
 /**
@@ -68,7 +69,9 @@ export async function planWakes(db: SqlDriver, alerts: Alert[], now: Date, setti
   if (!s.enabled) return [];
   const byTrip = new Map<number, string[]>();
   for (const a of alerts) {
-    if (a.kind !== "below_target") continue;
+    if (a.kind !== "below_target" && a.kind !== "beats_booking") continue;
+    // A target on a booked stay's watch no longer wakes anyone; beating the booking does.
+    if (a.kind === "below_target" && (await first<{ s: string | null }>(db, "SELECT push_skipped AS s FROM alerts WHERE id = ?", [a.id]))?.s === BOOKED_QUIET_REASON) continue;
     const id = tripIdOf(a.owner_ref);
     if (id === null) continue;
     byTrip.set(id, [...(byTrip.get(id) ?? []), `${a.title}: ${a.message}`]);

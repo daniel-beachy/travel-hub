@@ -2,6 +2,7 @@ import type { FareCell, RankedTrip, TripOverview } from "@travel-hub/core";
 import { type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { AlertList } from "../components/AlertList.tsx";
+import { BookingsTab, HotelFeedback, planAttention } from "../components/Bookings.tsx";
 import { CheckNowButton } from "../components/CheckNow.tsx";
 import { DealMark, dealWorthShowing, HotelLinks, HotelProfileView } from "../components/Deal.tsx";
 import { ExternalIcon } from "../components/icons.tsx";
@@ -28,7 +29,8 @@ export function Trip() {
   const from = params.get("from") ?? "";
   const nonstop = params.get("nonstop") === "1";
   const sort = params.get("sort") === "total" ? "total" : "per_night";
-  const tab = params.get("tab") === "plan" ? "plan" : params.get("tab") === "team" ? "team" : "prices";
+  const tabParam = params.get("tab");
+  const tab = tabParam === "plan" || tabParam === "team" || tabParam === "bookings" ? tabParam : "prices";
   const teamCount = useTeamCount(id);
   const setParam = (key: string, value: string) =>
     setParams(
@@ -53,7 +55,8 @@ export function Trip() {
 
   if (error) return <ErrorNote error={error} back={{ to: "/trips", label: "Back to trips" }} />;
   if (isLoading || !data) return <Loading />;
-  const { trip, ranking, tiers, legs, stays, alerts } = data;
+  const { trip, ranking, tiers, legs, stays, alerts, plan } = data;
+  const attention = planAttention(plan);
   const firstLeg = trip.spec.legs[0]!;
   const lastLeg = trip.spec.legs.at(-1)!;
   const lastChecked = [...legs.map((l) => l.watch?.last_checked_at), ...stays.map((s) => s.watch?.last_checked_at)].filter(Boolean).sort().at(-1) ?? null;
@@ -83,6 +86,7 @@ export function Trip() {
         {(
           [
             ["prices", "Prices"],
+            ["bookings", "Bookings"],
             ["plan", "Plan & research"],
             ["team", "Team"],
           ] as const
@@ -92,15 +96,21 @@ export function Trip() {
             type="button"
             role="tab"
             aria-selected={tab === k}
-            className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13.5px] max-sm:min-h-11 ${tab === k ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"}`}
+            className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13.5px] whitespace-nowrap max-sm:min-h-11 max-sm:px-2 ${tab === k ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"}`}
             onClick={() => setParam("tab", k === "prices" ? "" : k)}
           >
             {label}
+            {k === "bookings" && attention > 0 && (
+              <span className="num rounded-full bg-alert px-1.5 text-[11px] font-semibold leading-[18px] text-panel" title="Bookings that need a look">
+                {attention}
+              </span>
+            )}
             {k === "team" && teamCount > 0 && <span className="num rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-[18px] text-accent-ink">{teamCount}</span>}
           </button>
         ))}
       </div>
 
+      {tab === "bookings" && <BookingsTab plan={plan} />}
       {tab === "plan" && <PlanTab slug={trip.slug} />}
       {tab === "team" && <TeamTab slug={trip.slug} />}
       {tab === "prices" && (
@@ -214,7 +224,7 @@ export function Trip() {
         ))}
 
         {stays.map((s) => (
-          <StayTable key={s.id} stay={s} spec={trip.spec.stays.find((x) => x.id === s.id)} />
+          <StayTable key={s.id} stay={s} spec={trip.spec.stays.find((x) => x.id === s.id)} trip={trip.slug} />
         ))}
 
         <Card
@@ -335,17 +345,25 @@ function RankedRow({ r, origins, rank, spec, sort, hotels }: { r: RankedTrip; or
                   <span className="font-medium">
                     {li === 0 && origins.length > 1 ? origins.join(" or ") : l.from} → {l.to}
                   </span>{" "}
+                  {l.booked_id !== undefined ? (
+                    <span className="text-muted">
+                      <span className="chip mr-1 border-good align-middle text-[11px] text-good">Booked</span>
+                      {clock(l.option.depart)} – {clock(l.option.arrive)}
+                      {l.option.airlines.length > 0 && ` · ${l.option.airlines.join(", ")}`}
+                    </span>
+                  ) : (
                   <span className="text-muted">
                     {clock(l.option.depart)} – {clock(l.option.arrive)}
                     {dayDiff(l.option.depart, l.option.arrive) > 0 && <sup className="ml-0.5 text-[10px]">+{dayDiff(l.option.depart, l.option.arrive)}</sup>} · {duration(l.option.duration_minutes)} ·{" "}
                     {stopsLabel(l.option.stops)}
                     {l.option.stops > 0 && ` (${l.option.segments.slice(0, -1).map((s, i) => `${s.to} ${duration(layoverMinutes(l.option, i))}`).join(", ")})`} · {[...new Set(l.option.segments.map((s) => s.airline_name))].join(", ")}
                   </span>
+                  )}
                 </div>
                 <div className="num text-right text-[13px]">
                   {money(l.fare_cents)}
                   {l.bag_cents > 0 && <span className="text-muted"> +{money(l.bag_cents)} bags</span>}
-                  {l.option.booking_url && (
+                  {l.option.booking_url && l.booked_id === undefined && (
                     <a className="tap ml-2 inline-flex items-center gap-0.5 text-accent hover:underline" href={l.option.booking_url} target="_blank" rel="noreferrer">
                       Book <ExternalIcon />
                     </a>
@@ -400,8 +418,9 @@ function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Sp
           <span className="font-medium">
             {plural(s.nights, "night")} at {s.hotel.name}
           </span>{" "}
+          {s.booked_id !== undefined && <span className="chip mr-1 border-good align-middle text-[11px] text-good">Booked</span>}
           <span className="text-muted">
-            {money(s.hotel.nightly_cents)}/night{s.hotel.rating ? ` · ${s.hotel.rating.toFixed(1)}★ rating` : ""}
+            {s.booked_id !== undefined ? "what you paid, taxes included" : `${money(s.hotel.nightly_cents)}/night${s.hotel.rating ? ` · ${s.hotel.rating.toFixed(1)}★ rating` : ""}`}
           </span>
           <span className={`chip ml-1.5 align-middle text-[11px] ${s.meals === "unknown" ? "text-faint" : ""}`} title={s.meals_note ?? (s.meals === "unknown" ? "Not researched yet; counted as room only" : undefined)}>
             {MEALS_LABEL[s.meals]}
@@ -422,6 +441,8 @@ function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Sp
           s.taxes_cents,
           "tax",
         )}
+      {s.refundable === "known" && sub("Refundable rate", `About ${spec?.hotels?.[s.hotel.key]?.refundable_pct ?? "?"}% more than Google's lowest${spec?.hotels?.[s.hotel.key]?.refundable_note ? ` (${spec.hotels[s.hotel.key]!.refundable_note})` : ""}`, s.refundable_cents, "refund")}
+      {s.refundable === "unknown" && <div className="text-[12px] text-faint sm:pl-[calc(9rem+0.75rem)]">Refundable rate not checked for this hotel: Google's lowest is often non-refundable.</div>}
       {s.food_cents > 0 && sub("Food", `Estimated ${money(spec?.food_per_day_cents ?? 0)} a day${s.meals === "breakfast" ? " less breakfast" : ""}; ${s.meals === "unknown" ? "meals not checked yet" : "not included in the rate"}`, s.food_cents, "food")}
       {tout && sub("Getting back", <>{s.label} → {tout.airport}{tout.note ? `: ${tout.note}` : ""}</>, tout.cents, "out")}
     </div>
@@ -548,7 +569,7 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
 
 const isDeal = (d: { verdict: string } | null | undefined) => d?.verdict === "great" || d?.verdict === "good";
 
-function StayTable({ stay, spec }: { stay: TripOverview["stays"][number]; spec?: Spec["stays"][number] }) {
+function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; spec?: Spec["stays"][number]; trip: string }) {
   const meals = (h: { key: string; name: string }): Meals => spec?.hotels?.[h.key]?.meals ?? (/all[\s-]*inclusive/i.test(h.name) ? "all_inclusive" : "unknown");
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -593,8 +614,15 @@ function StayTable({ stay, spec }: { stay: TripOverview["stays"][number]; spec?:
                             ★
                           </span>
                         )}
-                        {h.name}
-                      </div>
+                        <span className={h.ruled_out ? "text-muted line-through" : ""}>{h.name}</span>
+                        </div>
+                      {(h.booked || h.loved || h.ruled_out) && <div className="mt-0.5">{h.booked && <span className="chip mr-1.5 border-good align-middle text-[11px] text-good">Booked</span>}
+                        {h.loved && !h.ruled_out && <span className="chip mr-1.5 border-good align-middle text-[11px] text-good">Loved</span>}
+                        {h.ruled_out && (
+                          <span className="chip mr-1.5 border-alert align-middle text-[11px] text-alert" title="One of you said no: left out of rankings and alerts">
+                            Ruled out
+                          </span>
+                        )}</div>}
                       <div className="text-[11px] text-muted">
                         {[h.stars ? `${h.stars}-star` : null, h.rating ? `${h.rating.toFixed(1)} rating` : null, h.reviews ? `${h.reviews.toLocaleString()} reviews` : null, meals(h) !== "unknown" ? MEALS_LABEL[meals(h)].toLowerCase() : null].filter(Boolean).join(" · ")}
                       </div>
@@ -623,6 +651,7 @@ function StayTable({ stay, spec }: { stay: TripOverview["stays"][number]; spec?:
                       <td colSpan={stay.check_ins.length + 1} className="bg-accent-wash/40 px-3 py-2.5">
                         <div className="sticky left-3 grid gap-2 break-words whitespace-normal max-sm:w-[calc(100vw-4.5rem)] sm:max-w-[46rem]">
                           <HotelLinks links={h.links} />
+                          <HotelFeedback hotelKey={h.key} name={h.name} profile={h.profile} trip={trip} />
                           <HotelProfileView profile={h.profile} note={spec?.hotels?.[h.key]?.note} />
                           {stay.check_ins.some((d) => isDeal(h.prices[d]?.deal)) && (
                             <ul className="text-[12px] text-muted">
@@ -646,6 +675,15 @@ function StayTable({ stay, spec }: { stay: TripOverview["stays"][number]; spec?:
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-4 py-2.5 text-[12px] text-muted">
             <span>
+              {stay.booking && (
+                <span className="mb-1 block text-ink">
+                  Booked: {stay.booking.title}, {dayShort(stay.booking.starts)}–{dayShort(stay.booking.ends ?? stay.booking.starts)}
+                  {stay.booking.price_cents !== null ? ` for ${money(stay.booking.price_cents)}` : ""}.{" "}
+                  {stay.booking.refundable_until && stay.booking.refundable_until >= new Date().toISOString().slice(0, 10)
+                    ? `Until free cancellation ends ${dayShort(stay.booking.refundable_until)}, only a hotel that beats it on the same dates and meal plan sends an alert; the rest are tracked here.`
+                    : "Prices are tracked here; no alerts."}
+                </span>
+              )}
               Per night before taxes, by check-in day. <span className="text-good">Green</span> is under the hotel's usual price (<span className="rounded bg-good-wash px-1 text-good">highlighted</span>: a great deal), <span className="text-alert">red</span> is high; hover a price, or open Details, for why. ★ shortlisted hotels set the whole-trip price; any hotel meeting the stay's filters can raise a deal alert.
             </span>
             {stay.hotels.length > shown.length || all ? (

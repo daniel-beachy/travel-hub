@@ -12,13 +12,14 @@ import {
   setTarget,
 } from "@travel-hub/watch";
 import { answerQuestion, askQuestion, FINDING_KINDS, FINDING_STATUSES, finishRun, getPeople, handleNote, PRIORITIES, ROLES, RUN_STATUSES, saveFinding, setPeople, setPick, startRun, updateFinding } from "../agency.ts";
+import { BOOKING_KINDS, type BookingInput, listBookings, saveBooking, tripPlan } from "../bookings.ts";
 import { changesSince } from "../changes.ts";
 import { type CheckRun, checkAndNotify } from "../check.ts";
 import { isDate, shortDate } from "../dates.ts";
 import { type DealRating, rateDeal } from "../deals.ts";
-import { agencyContext, hubHealth } from "../desk.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
-import { getHotelProfile, type HotelProfilePatch, saysAllInclusive, setHotelProfile } from "../hotels.ts";
+import { agencyContext, hubHealth } from "../desk.ts";
+import { getHotelProfile, type HotelProfilePatch, saysAllInclusive, setHotelFeedback, setHotelProfile, VERDICTS, type Verdict } from "../hotels.ts";
 import { type TripOverview, tripOverview } from "../overview.ts";
 import { brief, briefDeal, briefStay, hotelCard } from "../present.ts";
 import { DEFAULT_MAX_LAYOVER_HOURS, flightDates, layoverOk, type MaxStops, searchFlightsWithInsights } from "../providers/flights.ts";
@@ -131,6 +132,7 @@ function briefRanked(r: RankedTrip, travelers: number, look: ReturnType<typeof o
       date: l.date,
       fare_cents: l.fare_cents,
       bag_cents: l.bag_cents,
+      booked_id: l.booked_id ?? null,
       ...brief(l.option, travelers),
       deal: briefDeal(look.fareDeal(`${l.from}-${l.to}-${l.date}`)),
     })),
@@ -150,7 +152,10 @@ function briefRanked(r: RankedTrip, travelers: number, look: ReturnType<typeof o
         ground_cents: s.ground_cents,
         transfers: s.transfers,
         links: h?.links,
-        profile: h?.profile ? { offerings: h.profile.offerings, pros: h.profile.pros, cons: h.profile.cons, bed: h.profile.bed, location: h.profile.location, notes: h.profile.notes } : null,
+        profile: h?.profile ? { offerings: h.profile.offerings, pros: h.profile.pros, cons: h.profile.cons, bed: h.profile.bed, location: h.profile.location, notes: h.profile.notes, owners_feedback: h.profile.feedback } : null,
+        refundable_cents: s.refundable_cents,
+        refundable: s.refundable,
+        booked_id: s.booked_id ?? null,
         alternatives: s.alternatives,
       };
     }),
@@ -178,7 +183,7 @@ function rankOptions(args: Record<string, unknown>): RankOptions {
 function summarizeRun(run: CheckRun) {
   return {
     checked: run.outcomes,
-    new_alerts: [...run.alerts, ...run.trip_alerts, ...run.deal_alerts].map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message })),
+    new_alerts: [...run.alerts, ...run.trip_alerts, ...run.deal_alerts, ...run.booking_alerts].map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message })),
     push: run.push,
   };
 }
@@ -532,6 +537,8 @@ export const TOOLS: Tool[] = [
             watch_id: s.watch?.id ?? null,
             last_checked_at: s.watch?.last_checked_at ?? null,
             hotels_seen: s.hotels.length,
+            booked: s.booking ? { id: s.booking.id, hotel: s.booking.title, hotel_key: s.booking.hotel_key, check_in: s.booking.starts, check_out: s.booking.ends, paid_cents: s.booking.price_cents, meals: s.booking.meals, refundable_until: s.booking.refundable_until } : null,
+            refundable: spec?.refundable ?? false,
             shortlisted: s.hotels
               .filter((h) => h.shortlisted)
               .map((h) => ({
@@ -542,7 +549,10 @@ export const TOOLS: Tool[] = [
                 meals: spec?.hotels?.[h.key]?.meals ?? null,
                 hotel_note: spec?.hotels?.[h.key]?.note ?? null,
                 links: h.links,
-                profile: h.profile ? { offerings: h.profile.offerings, pros: h.profile.pros, cons: h.profile.cons, bed: h.profile.bed, location: h.profile.location, notes: h.profile.notes } : null,
+                profile: h.profile ? { offerings: h.profile.offerings, pros: h.profile.pros, cons: h.profile.cons, bed: h.profile.bed, location: h.profile.location, notes: h.profile.notes, owners_feedback: h.profile.feedback } : null,
+                ruled_out: h.ruled_out || undefined,
+                booked: h.booked || undefined,
+                refundable_pct: spec?.hotels?.[h.key]?.refundable_pct ?? null,
                 prices: pricesBrief(h.prices),
               })),
             deals_off_shortlist: s.hotels
@@ -565,6 +575,11 @@ export const TOOLS: Tool[] = [
           };
         }),
         alerts: o.alerts.slice(0, 10).map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message, created_at: a.created_at })),
+        plan: {
+          bookings: o.plan.bookings.map((b) => ({ id: b.id, kind: b.kind, title: b.title, starts: b.starts, ends: b.ends, price_cents: b.price_cents, refundable_until: b.refundable_until, leg_id: b.leg_id, stay_id: b.stay_id })),
+          checks: o.plan.checks,
+          deadlines: o.plan.deadlines,
+        },
       };
     },
   },
@@ -632,7 +647,8 @@ spec: { travelers, currency?, legs: [{ id, label, from: [airports], to: [airport
   stays: [{ id, label, query, after_leg, before_leg, min_nights?, max_nights?, min_rating?, min_stars?, shortlist?: [hotel keys],
     ground: { AIRPORT: cents for the party each way between that airport and the stay }, ground_notes?: { AIRPORT: how, e.g. "train + taxi, about 1 hour" }, ground_note?,
     tax_pct?: taxes and fees as % of the hotel price, used where Google gives no price with taxes; tax_note?, food_per_day_cents?: food for the party per day where meals aren't included (breakfast-only counts 75%), food_note?,
-    hotels?: { HOTEL_KEY: { meals: "all_inclusive" | "breakfast" | "none", note?, ground?: { AIRPORT: cents each way, replacing the stay's for this hotel }, daily_local_cents?: a daily cost this hotel adds (e.g. taxis to a dive shop), daily_local_note? } } (or use set_hotel_info) }],
+    hotels?: { HOTEL_KEY: { meals: "all_inclusive" | "breakfast" | "none", note?, ground?: { AIRPORT: cents each way, replacing the stay's for this hotel }, daily_local_cents?: a daily cost this hotel adds (e.g. taxis to a dive shop), daily_local_note?, refundable_pct?, refundable_note? } } (or use set_hotel_info),
+    refundable?: true when the owners book refundable here: hotels are priced with their refundable premium where known }],
   max_layover_hours?: longest layover on any leg in hours (default 8; null for none; legs can override with their own max_layover_hours),
   home_ground?: { AIRPORT: { cents, note } }, bag_fees?: { AIRLINE: cents per traveler per flight }, bag_note?,
   gap_notes?: { LEG_ID: why nothing is priced between that leg and the next, e.g. "staying with family" }, gap_places?: { LEG_ID: place name for those nights, e.g. "Porto" },
@@ -669,7 +685,8 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
       "Record research on a hotel. Two kinds of fields, any mix in one call:\n" +
       "- The hotel's profile, kept per hotel across trips (needs only key): offerings (pools, hot tubs, beach, dive shop…), pros, cons, bed (the bed types for a couple; Google only says \"Standard Room\"), location, notes, links { label: URL } (null removes one). " +
       "Lists replace the old list; add_pros, add_cons, add_offerings append instead.\n" +
-      "- What this trip's rate includes and costs (needs trip and stay): meals (the rate Google shows; ranking adds the food budget where meals aren't included), note, ground { AIRPORT: cents each way } replacing the stay's transfer cost for this hotel, daily_local_cents (+ daily_local_note) for a daily cost like taxis to an off-site dive shop.\n" +
+      "- What this trip's rate includes and costs (needs trip and stay): meals (the rate Google shows; ranking adds the food budget where meals aren't included), note, ground { AIRPORT: cents each way } replacing the stay's transfer cost for this hotel, daily_local_cents (+ daily_local_note) for a daily cost like taxis to an off-site dive shop, " +
+      "refundable_pct (+ refundable_note): how much more its free-cancellation rate costs than Google's lowest, which is usually non-refundable; stays marked refundable in the spec add it to the hotel's price, and beats_booking alerts use it.\n" +
       "Research first (the hotel's site, stay_details, reviews); Google's data doesn't say what a rate includes. trip_overview, changes_since and the dashboard show the profile with photo, map and TripAdvisor links.",
     inputSchema: {
       type: "object",
@@ -693,6 +710,8 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
         ground: { type: "object", description: "{ AIRPORT: cents for the party each way } for this hotel" },
         daily_local_cents: { type: ["integer", "null"], description: "Daily cost this hotel adds for the party; null clears it" },
         daily_local_note: { type: "string" },
+        refundable_pct: { type: ["number", "null"], description: "How much more this hotel's free-cancellation rate costs than Google's lowest, percent, from a quote (stay_details, Expedia): (refundable − lowest) ÷ lowest × 100. null clears it" },
+        refundable_note: { type: "string", description: "The quote behind it, e.g. 'Expedia $1,200 refundable vs Google $1,000, free cancel to Mar 1'" },
       },
       required: ["key"],
     },
@@ -705,7 +724,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
       if (args.links !== undefined) patch.links = args.links as Record<string, string>;
       const append = { offerings: args.add_offerings as string[] | undefined, pros: args.add_pros as string[] | undefined, cons: args.add_cons as string[] | undefined };
       const touchesProfile = Object.keys(patch).length > 0 || Object.values(append).some((v) => v?.length);
-      const tripFields = ["meals", "note", "ground", "daily_local_cents", "daily_local_note"].filter((f) => args[f] !== undefined);
+      const tripFields = ["meals", "note", "ground", "daily_local_cents", "daily_local_note", "refundable_pct", "refundable_note"].filter((f) => args[f] !== undefined);
       if (!touchesProfile && tripFields.length === 0) throw new InvalidInput("Nothing to set: pass profile fields (offerings, pros, cons, bed, location, notes, links) and/or trip fields (meals, note, ground, daily_local_cents) with trip and stay");
       const out: Record<string, unknown> = { key };
       if (touchesProfile) out.profile = await setHotelProfile(deps.db, key, patch, deps.now(), append);
@@ -726,6 +745,8 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
           if (args.ground !== undefined) next.ground = (args.ground ?? undefined) as Record<string, number> | undefined;
           if (args.daily_local_cents !== undefined) next.daily_local_cents = args.daily_local_cents === null ? undefined : int(args, "daily_local_cents", 0, 0, 1e8);
           if (args.daily_local_note !== undefined) next.daily_local_note = str(args, "daily_local_note");
+          if (args.refundable_pct !== undefined) next.refundable_pct = args.refundable_pct === null ? undefined : Number(args.refundable_pct);
+          if (args.refundable_note !== undefined) next.refundable_note = str(args, "refundable_note");
           return { ...s, hotels: { ...(s.hotels ?? {}), [key]: next } };
         });
         const saved = await saveTrip(deps.db, { id_or_slug: trip.id, spec: { ...trip.spec, stays } }, deps.now());
@@ -733,6 +754,97 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
         out.trip_hotel = saved.trip.spec.stays.find((s) => s.id === stayId)?.hotels?.[key];
       }
       return out;
+    },
+  },
+  {
+    name: "save_booking",
+    description:
+      "Record something the owners booked for a trip, or change one (pass id). Record each booking when its confirmation comes in, from the email; the trip's bookings.md keeps the long form. " +
+      "Booked parts are then fixed in trip_overview's ranking at what was paid, and trip_plan checks everything fits. " +
+      "Fields: kind (flight, stay, car, transfer, activity, other), title (e.g. 'Hotel Las Palmas' or 'Alaska 1234 SEA → LAX'), starts and ends in local time at that place (YYYY-MM-DD or YYYY-MM-DDTHH:MM: departure and arrival, check-in and check-out), " +
+      "price_cents (everything paid for the whole party, taxes and fees due at the hotel included), currency, refundable_until (last day of free cancellation; null if non-refundable), provider, confirmation, link, contact, notes. " +
+      "A flight: leg_id (the spec leg), from, to, airline (2-letter code), flight_numbers ('AS 1234, AS 567'); a ticket covering several legs is one booking per leg with the price on the first and 0 on the rest. " +
+      "A stay: stay_id (the spec stay), hotel_key (from trip_overview), meals, room; beat { meals?: plans that count as like for like (default the booked plan), min_saving_cents?: margin to beat (default $50) }. " +
+      "While a booked stay can be cancelled for free, its watch keeps recording every hotel but pushes only beats_booking alerts: hotels on the same dates and a like-for-like meal plan that would cost less than what was paid. " +
+      "Cancel with status 'cancelled' (it stays on record).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        trip: tripArg,
+        id: { type: "integer", description: "A booking's id, to change it" },
+        kind: { type: "string", enum: BOOKING_KINDS },
+        status: { type: "string", enum: ["booked", "cancelled"] },
+        title: { type: "string" },
+        starts: { type: "string", description: "Local YYYY-MM-DD or YYYY-MM-DDTHH:MM" },
+        ends: { type: ["string", "null"] },
+        price_cents: { type: ["integer", "null"] },
+        currency: { type: "string" },
+        refundable_until: { type: ["string", "null"], description: "Last day of free cancellation, YYYY-MM-DD" },
+        provider: { type: ["string", "null"] },
+        confirmation: { type: ["string", "null"] },
+        link: { type: ["string", "null"] },
+        contact: { type: ["string", "null"] },
+        notes: { type: ["string", "null"] },
+        leg_id: { type: ["string", "null"] },
+        from: { type: ["string", "null"] },
+        to: { type: ["string", "null"] },
+        airline: { type: ["string", "null"] },
+        flight_numbers: { type: ["string", "null"] },
+        stay_id: { type: ["string", "null"] },
+        hotel_key: { type: ["string", "null"] },
+        meals: { type: ["string", "null"], enum: [...MEALS, null] },
+        room: { type: ["string", "null"] },
+        beat: { type: ["object", "null"] },
+      },
+      required: ["trip"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      const trip = await getTrip(deps.db, str(args, "trip", true));
+      const fields = ["kind", "status", "title", "starts", "ends", "price_cents", "currency", "refundable_until", "provider", "confirmation", "link", "contact", "notes", "leg_id", "from", "to", "airline", "flight_numbers", "stay_id", "hotel_key", "meals", "room", "beat"] as const;
+      const input: BookingInput & { id?: number } = {};
+      for (const f of fields) if (args[f] !== undefined) (input as Record<string, unknown>)[f] = args[f];
+      if (args.id !== undefined) input.id = int(args, "id", 0, 1, 1e9);
+      const booking = await saveBooking(deps.db, trip, input, deps.now());
+      const plan = tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), deps.now().toISOString().slice(0, 10));
+      return { booking, checks: plan.checks };
+    },
+  },
+  {
+    name: "trip_plan",
+    description:
+      "A trip's bookings, day by day (flights, check-ins and check-outs, activities, the fixed-date legs not booked yet) with where each night is spent, the free-cancellation deadlines, and a fit check: " +
+      "legs and stays not booked yet (with the dates the bookings imply), a flight landing after check-in day or leaving before check-out (paid nights lost), a late arrival on check-in day, nights with nowhere to stay, overlapping stays, " +
+      "back-to-back flights at different airports, timed bookings that overlap, deadlines within 21 days. Levels: problem, warn, todo, info. Cancelled bookings are listed apart.",
+    inputSchema: { type: "object", properties: { trip: tripArg }, required: ["trip"] },
+    readOnly: true,
+    async run({ deps }, args) {
+      const trip = await getTrip(deps.db, str(args, "trip", true));
+      return { trip: { id: trip.id, slug: trip.slug, name: trip.name }, ...tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), deps.now().toISOString().slice(0, 10)) };
+    },
+  },
+  {
+    name: "save_hotel_feedback",
+    description:
+      "Save one owner's verdict on a hotel (love, like, maybe, no) with an optional note in their words, e.g. from a presentation's votes or something they said. One verdict per person, kept on the hotel across trips, apart from your own pros and cons; a new one replaces their old one, verdict null removes it. " +
+      "A \"no\" from either owner rules the hotel out of trip_overview's ranking and tiers, deal alerts and beats_booking alerts. The dashboard's hotel details show and set the same verdicts.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        key: { type: "string", description: "Hotel key" },
+        who: { type: "string", description: "The person, as in set_people" },
+        verdict: { type: ["string", "null"], enum: [...VERDICTS, null] },
+        note: { type: ["string", "null"], description: "Their words, e.g. 'love the pool', 'too far from town'" },
+        trip: { ...tripArg, description: "The trip they were looking at, if any" },
+        name: { type: "string", description: "The hotel's name, if it has no profile yet" },
+      },
+      required: ["key", "who", "verdict"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      const verdict = args.verdict === null ? null : (str(args, "verdict", true) as Verdict);
+      const p = await setHotelFeedback(deps.db, str(args, "key", true), { who: str(args, "who", true), verdict, note: args.note === null ? null : str(args, "note"), trip: str(args, "trip"), name: str(args, "name") }, deps.now());
+      return { key: p.key, name: p.name, feedback: p.feedback };
     },
   },
   {

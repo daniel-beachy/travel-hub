@@ -5,6 +5,7 @@ import { Empty } from "./Shell.tsx";
 
 const KIND: Record<string, string> = {
   trip_best: "Cheaper trip",
+  beats_booking: "Beats booking",
   new_low: "New low",
   below_target: "Under target",
   deal: "Deal",
@@ -38,7 +39,7 @@ export function AlertList({ alerts, empty, dismissable = true }: { alerts: Alert
         );
         return (
           <li key={a.id} className={`flex items-start gap-3 px-4 py-2.5 ${a.dismissed_at ? "opacity-60" : ""}`}>
-            <span className={`chip mt-0.5 min-w-[6.5rem] justify-center text-center max-sm:hidden ${a.kind === "watch_error" ? "border-alert text-alert" : a.kind === "trip_best" || a.kind === "below_target" || a.kind === "deal" ? "border-good text-good" : a.kind === "agent_push" ? "border-accent text-accent" : ""}`}>{label}</span>
+            <span className={`chip mt-0.5 min-w-[6.5rem] justify-center text-center max-sm:hidden ${a.kind === "watch_error" ? "border-alert text-alert" : a.kind === "trip_best" || a.kind === "below_target" || a.kind === "deal" || a.kind === "beats_booking" ? "border-good text-good" : a.kind === "agent_push" ? "border-accent text-accent" : ""}`}>{label}</span>
             <div className="min-w-0 flex-1">
               <div className="text-[13.5px] font-medium">
                 <span className="mr-1.5 text-[11.5px] font-semibold tracking-wide text-muted uppercase sm:hidden">{label}</span>

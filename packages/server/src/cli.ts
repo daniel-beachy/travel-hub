@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
-import { changesSince, checkAndNotify, describeTrip, getTrip, getWake, setWake, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, sendAgentPush, shortDate } from "@travel-hub/core";
+import { changesSince, checkAndNotify, describeTrip, getTrip, getWake, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, sendAgentPush, setWake, shortDate } from "@travel-hub/core";
 import { formatMoney, listAlerts, listWatches } from "@travel-hub/watch";
 import { type AppContext, openContext, subscribeUrl } from "./context.ts";
 import { APP_PATH, appBuildBlocker, buildDashboard, buildMacApp } from "./macApp.ts";
 import { runMcpServer } from "./mcp.ts";
+import { tripsRoot } from "./notebookStore.ts";
 import { NTFY_TOPIC_KEY, newTopic, ntfyNotifier } from "./ntfy.ts";
 import { installPyTools, pyToolVersions } from "./pyTools.ts";
 import { claudeAddArgs, defaultPlistOptions, installSchedule, registerWithClaudeCode, scheduleLoaded, uninstallSchedule } from "./schedule.ts";
 import { DEFAULT_PORT, startServer } from "./serve.ts";
-import { tripsRoot } from "./notebookStore.ts";
 import { hubStatus } from "./status.ts";
 import { claudeBin, claudeSignedIn, wakeTeam } from "./wake.ts";
 
@@ -68,7 +68,7 @@ async function check(args: string[]): Promise<number> {
       for (const a of run.deal_alerts) log(`deal ${a.title}: ${a.message}`);
       if (run.push.sent) log(`pushed ${run.push.sent} alert(s)`);
       if (run.push.error) log(`push failed: ${run.push.error}`);
-      await wakeTeam(ctx.deps, [...run.alerts, ...run.trip_alerts], { tripsRoot: tripsRoot(ctx.paths.root), logs: ctx.paths.logs, log }).catch((err) =>
+      await wakeTeam(ctx.deps, [...run.alerts, ...run.trip_alerts, ...run.booking_alerts], { tripsRoot: tripsRoot(ctx.paths.root), logs: ctx.paths.logs, log }).catch((err) =>
         log(`wake failed: ${err instanceof Error ? err.message : String(err)}`),
       );
       return run.outcomes.some((o) => o.status === "error") ? 2 : 0;

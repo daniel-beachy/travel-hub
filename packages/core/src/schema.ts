@@ -1,5 +1,6 @@
 import { type Migration, WATCH_MIGRATIONS } from "@travel-hub/watch";
 import { AGENCY_MIGRATIONS } from "./agency.ts";
+import { BOOKING_MIGRATIONS } from "./bookings.ts";
 
 export const TRAVEL_MIGRATIONS: Migration[] = [
   {
@@ -33,6 +34,7 @@ CREATE TABLE hotel_profiles (
 `,
   },
   ...AGENCY_MIGRATIONS,
+  ...BOOKING_MIGRATIONS,
 ];
 
 /** Every migration for the hub's database, watch core first. */

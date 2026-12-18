@@ -28,7 +28,7 @@ export function TierCards({ tiers, sort, hotels }: { tiers: Tier[]; sort: "per_n
         {tiers.map((t) => {
           const r = t.best;
           return (
-            <div key={t.id} className={`rounded-lg border px-3 py-2.5 ${t.id === "pick" ? "border-accent bg-accent-wash" : "border-line-soft"}`}>
+            <div key={t.id} className={`rounded-lg border px-3 py-2.5 ${t.id === "pick" ? "border-accent bg-accent-wash" : t.id === "booked" ? "border-good bg-good-wash" : "border-line-soft"}`}>
               <div className="eyebrow">{t.label}</div>
               {!r ? (
                 <p className="mt-1.5 text-[12.5px] text-muted">
@@ -44,7 +44,7 @@ export function TierCards({ tiers, sort, hotels }: { tiers: Tier[]; sort: "per_n
                     {tripDates(r)} · {plural(r.nights, "night")} · from {r.legs[0]!.from}
                   </div>
                   <div className={`text-[12px] ${cheapest !== null && value(r) === cheapest ? "font-medium text-good" : "text-muted"}`}>
-                    {cheapest === null || value(r) === cheapest ? "Cheapest way" : `+${money(value(r) - cheapest)}${sort === "per_night" ? " a night" : ""} vs the cheapest`}
+                    {t.id === "booked" ? "With what you've booked; open parts at today's prices" : cheapest === null || value(r) === cheapest ? "Cheapest way" : `+${money(value(r) - cheapest)}${sort === "per_night" ? " a night" : ""} vs the cheapest`}
                   </div>
                   {r.stays.map((s) => {
                     const h = hotels.get(s.hotel.key);
@@ -54,7 +54,7 @@ export function TierCards({ tiers, sort, hotels }: { tiers: Tier[]; sort: "per_n
                       <div key={s.stay_id} className="mt-2 border-t border-line-soft pt-2 text-[12.5px]">
                         <div className="font-medium leading-snug">{s.hotel.name}</div>
                         <div className="text-muted">
-                          {MEALS[s.meals]} · {s.hotel.rating ? `${s.hotel.rating.toFixed(1)}★ rating` : "no rating"}
+                          {MEALS[s.meals]} · {s.booked_id !== undefined ? "booked, what you paid" : s.hotel.rating ? `${s.hotel.rating.toFixed(1)}★ rating` : "no rating"}
                           {s.hotel.stars ? ` · ${s.hotel.stars}-star` : ""} · {money(s.hotel.nightly_cents)}/night
                         </div>
                         {h?.profile?.location && <div className="text-muted">{h.profile.location}</div>}
@@ -101,7 +101,9 @@ export function TierCards({ tiers, sort, hotels }: { tiers: Tier[]; sort: "per_n
         </div>
       ) : (
         <p className="border-t border-line-soft px-4 py-2.5 text-[12px] text-muted">
-          Each tier is the best whole trip with a hotel on that meal plan, door to door; the list below ranks every combination. When the team picks a best-value hotel (weighing reviews, location and your feedback), it appears as the first tier.
+          {tiers.some((t) => t.id === "booked")
+            ? "Your booked stays at what you paid, with the parts still open (flights, other stays) at today's cheapest prices that fit them; the list below ranks every combination."
+            : "Each tier is the best whole trip with a hotel on that meal plan, door to door; the list below ranks every combination. When the team picks a best-value hotel (weighing reviews, location and your feedback), it appears as the first tier."}
         </p>
       )}
     </Card>

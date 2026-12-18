@@ -120,6 +120,7 @@ Over stdio (`th mcp`), registered once with `claude mcp add --scope user`. Resul
 - **Watching for Claude:** `changes_since` (everything the watches recorded since a time: new lows, moves, new and gone prices, top deals, alerts, with hotel cards), also `th changes --since`; `send_push`, also `th notify send`.
 - **Alerts:** `list_alerts` (with `pushed` and `push_skipped`), `dismiss_alert`, `notify_test`.
 - **The agency (2026-12-15):** `agency_context` (everything a run needs in one call), `start_run` and `finish_run` (with the weekly-limit percent at each end), `save_finding`, `update_finding`, `ask_question`, `answer_question`, `handle_note`, `set_pick`, `hub_health`.
+- **Bookings and feedback (2026-12-17):** `save_booking` (record, change or cancel a booking), `trip_plan` (bookings by day, the fit check, deadlines), `save_hotel_feedback` (an owner's verdict on a hotel); `set_hotel_info` also takes `refundable_pct` and `refundable_note`, and `trip_overview` shows what's booked, the fit check and each hotel's verdicts.
 
 ## Dashboard
 
@@ -127,7 +128,7 @@ Local at `http://127.0.0.1:5210`, and in a Mac window (`Travel Hub.app`, one Swi
 
 - **Agency desk (the front page, 2026-12-15):** Needs you (findings with an action and open questions, answered in place), each trip's latest (brief written or not, the lead run's summary, findings), Coming up (deadlines and trip starts), Tell the team, health at a glance, and the team's week with what each role used of the weekly limit.
 - **Health:** every watch's level, reasons and last 20 checks' result counts; the agent runs' problems.
-- **Trip page tabs:** Prices (below), Plan & research (brief, journal, bookings, presentations, research notes rendered from Markdown, trip notes), Team (findings, questions, notes, runs).
+- **Trip page tabs:** Prices (below), Bookings (the fit check, each booking with its confirmation and free-cancellation deadline, the trip day by day; 2026-12-17), Plan & research (brief, journal, bookings, presentations, research notes rendered from Markdown, trip notes), Team (findings, questions, notes, runs). A hotel's details row also holds each owner's verdict buttons (love, like, maybe, no) and note.
 - **Trips:** each trip's tiers ("Ways to do this trip"), its cheapest options, with the breakdown, deal marks and photo and map links for each hotel; the date grid (total by departure date and origin); each leg's latest prices per date; the stays comparison (hotel × check-in date, coloured by deal rating, with a details row per hotel: links and saved research); fares coloured the same way; recent alerts.
 - **Watches:** every watch across all kinds, with last check, latest, low, target and errors. Opens a price-history chart per series.
 - **Alerts:** newest first, dismissable; says when an alert was held back from the phone and why.
@@ -141,7 +142,7 @@ Each ends at a checkpoint where the owner uses it.
 2. **M2: more sources.** SerpApi fallback, Airbnb listings, offers recorded through MCP with page-change watches, a weekly summary push, another quality pass.
 3. **Agency A (2026-12-15): the office.** Tiers, the health page and `results_drop` alerts, the agency tables and MCP tools, the agency desk, the trip page's Plan & research and Team tabs; quality pass.
 4. **Agency B: the team.** Role instructions in the owner's notes (folding in the daily deal watch), the scheduled lead, weekly review and debrief tasks (registered with Mac Hub), the interview and debrief recipes, the brief and journal templates, the style profile, the usage budget.
-5. **Agency C:** the owners' hotel feedback on profiles, refundable vs lowest price, a bookings and itinerary section with a fit check. **Agency D:** the private offline trip guide.
+5. **Agency C (2026-12-17):** bookings with booked parts fixed in the ranking, like-for-like alerts against a booked stay, refundable vs lowest price, the owners' hotel feedback, the plan and fit check (below). **Agency D:** the private offline trip guide.
 6. **Later, each approved separately:** activities and schedules (free time, transport), an offline trip guide, open-ended discovery (a rough month but no destination yet), cruises, a public demo on synthetic data, and moving the watch core into a shared package for a retail price tracker.
 
 ## The agency
@@ -153,6 +154,17 @@ Approved 2026-12-15. Shapes follow Finance Hub's advisor plan, so both hubs work
 - **Memory:** the trip's `brief.md` and `journal.md` and a travel style profile live in the owner's private notes; the hub holds runs, findings, questions, notes and picks. Instructions for each role live with the notes too, not in this repo.
 - **Reaching the owner:** a Mac Hub alert only when there's a decision or a booking; a phone push only if a price may vanish within a day; a weekly digest.
 - **Usage:** every run records the weekly-limit percent at its start and end (the app's usage tool), and the desk shows the week's total by role. Start generous and trim from the numbers.
+
+## Agency C: bookings, booked-stay alerts, refundable prices, the owners' feedback
+
+Started 2026-12-17, when the first hotel was booked.
+
+- **Bookings** live in the hub (`bookings` table, one row per booking, per trip): kind (flight, stay, car, transfer, activity, other), title, local start and end (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` at that place), confirmation, provider, link, contact, all-in price paid, free-cancellation deadline, notes; a flight names its leg, airports, airline and flight numbers; a stay names its spec stay, Google hotel key and meal plan. A ticket that covers several legs is one row per leg, with the price on the first. Cancelled bookings stay on record. Claude records them (MCP `save_booking`) from the confirmation email; the trip's `bookings.md` in the owner's notes keeps the long form.
+- **Booked parts are fixed in the ranking.** A booked leg prices at its booked flight and a booked stay at its hotel, dates and price paid (taxes included), so whole-trip totals and `trip_best` alerts follow only what's still open, and the cheapest options are the ones that fit the bookings.
+- **Like-for-like alerts while a stay can be cancelled.** The stay's watch keeps recording every hotel and date. Until the free-cancellation deadline, a `beats_booking` alert fires when a hotel on the same dates and meal plan (or the plans the booking lists), not ruled out by the owners, would cost less than what was paid by at least the booking's margin (default $50), counting estimated taxes and, for a refundable booking, the hotel's refundable premium where known. The booked hotel itself counts (rebook it cheaper). It repeats for a hotel only if the price falls further. The watch's other alerts (new lows, deals, targets) stay on record but don't push. A `beats_booking` alert can wake the team early like a tripwire.
+- **Refundable vs. lowest.** Google's lowest rate is usually non-refundable. Research records per hotel how much more its free-cancellation rate costs (`refundable_pct`, with a note), and a stay marked `refundable: true` prices each hotel with that premium where known and says where it isn't.
+- **The owners' feedback** lives on the hotel's profile, apart from Claude's pros and cons, kept across trips: per person a verdict (love, like, maybe, no) and a note, from the dashboard's hotel details or saved by Claude (`save_hotel_feedback`, e.g. from a presentation's votes). A "no" from either rules the hotel out of rankings, tiers, deal alerts and `beats_booking`; "love" shows as a mark.
+- **The plan and fit check** (MCP `trip_plan`, the trip page's Bookings tab): the bookings by day, each night's lodging, and checks: legs and stays not booked yet (with the date the bookings imply), a flight landing after check-in day or leaving before check-out (paid nights lost), nights with nowhere to stay (unless the spec says why), overlapping stays, connections between different airports with nothing between them, timed bookings that overlap, and free-cancellation deadlines coming up.
 
 ## When the plan is wrong
 

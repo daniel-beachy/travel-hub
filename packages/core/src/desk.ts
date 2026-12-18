@@ -1,5 +1,6 @@
 import { type WatchHealth, watchHealth } from "@travel-hub/watch";
 import { type AgentRun, type Finding, listFindings, listNotes, listQuestions, listRuns, type Question, type TeamNote, tripPicks, usageSummary } from "./agency.ts";
+import { type Booking, listBookings, tripPlan } from "./bookings.ts";
 import { daysBetween } from "./dates.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { tripFolder } from "./notebook.ts";
@@ -121,6 +122,16 @@ export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "notebook">) {
 }
 
 /** Everything one agent run needs in one call. */
+/** What's booked and what the fit check says, short enough for a run's context. */
+function planBrief(trip: Trip, bookings: Booking[], now: Date) {
+  const p = tripPlan(trip, bookings, now.toISOString().slice(0, 10));
+  return {
+    booked: p.bookings.map((b) => `${b.kind}: ${b.title}, ${b.starts}${b.ends ? ` to ${b.ends}` : ""}${b.refundable_until ? `, free cancellation through ${b.refundable_until}` : ""}`),
+    checks: p.checks,
+    deadlines: p.deadlines.filter((d) => d.days_left >= 0),
+  };
+}
+
 export async function agencyContext(deps: Pick<Deps, "db" | "now" | "notebook">, trip: Trip | null) {
   const now = deps.now();
   const trip_id = trip?.id;
@@ -145,6 +156,7 @@ export async function agencyContext(deps: Pick<Deps, "db" | "now" | "notebook">,
     answers_to_use: unused,
     notes_from_owner: notes,
     picks: trip ? await tripPicks(deps.db, trip.id) : [],
+    plan: trip ? planBrief(trip, await listBookings(deps.db, trip.id), now) : null,
     health: watchIssues,
     usage_this_week: await usageSummary(deps.db, now),
   };

@@ -1,4 +1,5 @@
-import { type Alert, InvalidInput, type ProviderRegistry, type RunResult, resultDropAlerts, runChecks, sendPendingAlerts } from "@travel-hub/watch";
+import { type Alert, getWatch, InvalidInput, type ProviderRegistry, type RunResult, resultDropAlerts, runChecks, sendPendingAlerts } from "@travel-hub/watch";
+import { bookingAlerts } from "./bookingAlerts.ts";
 import { afterChecks } from "./dealAlerts.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { flightProvider } from "./providers/flights.ts";
@@ -13,6 +14,8 @@ export interface CheckRun extends RunResult {
   trip_alerts: Alert[];
   /** Hotels and fares far under their usual price (any hotel meeting the stay's filters, not only the shortlist). */
   deal_alerts: Alert[];
+  /** Hotels that beat a booked stay like for like (`beats_booking`). */
+  booking_alerts: Alert[];
   /** Watches whose last two checks came back with far fewer results than usual. */
   health_alerts: Alert[];
   push: { sent: number; error?: string };
@@ -40,7 +43,14 @@ async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Pro
     if (a) trip_alerts.push(a);
   }
   const deal_alerts = await afterChecks(deps.db, result.touched, result.alerts, deps.now());
+  const booking_alerts: Alert[] = [];
+  for (const trip of await tripsTouched(
+    deps.db,
+    result.touched.filter((w) => w.kind === "stay").map((w) => w.owner_ref),
+  ))
+    for (const w of result.touched.filter((x) => x.kind === "stay" && x.owner_ref?.startsWith(`trip:${trip.id}/`)))
+      booking_alerts.push(...(await bookingAlerts(deps.db, trip, (await getWatch(deps.db, w.id))!, [...result.alerts, ...deal_alerts], deps.now())));
   const health_alerts = await resultDropAlerts(deps.db, result.touched, deps.now());
   const push = await sendPendingAlerts(deps.db, deps.notifier, deps.now());
-  return { ...result, trip_alerts, deal_alerts, health_alerts, push };
+  return { ...result, trip_alerts, deal_alerts, booking_alerts, health_alerts, push };
 }

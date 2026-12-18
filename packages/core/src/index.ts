@@ -1,5 +1,7 @@
 export * from "./agency.ts";
 export * from "./api/app.ts";
+export * from "./bookingAlerts.ts";
+export * from "./bookings.ts";
 export * from "./changes.ts";
 export * from "./check.ts";
 export * from "./dates.ts";
@@ -9,8 +11,8 @@ export * from "./deps.ts";
 export * from "./desk.ts";
 export * from "./hotels.ts";
 export * from "./mcp/server.ts";
-export * from "./notebook.ts";
 export * from "./mcp/tools.ts";
+export * from "./notebook.ts";
 export * from "./overview.ts";
 export * from "./present.ts";
 export * from "./providers/flights.ts";

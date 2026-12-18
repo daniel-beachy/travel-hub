@@ -29,3 +29,15 @@ export function shortDate(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   return `${WEEKDAYS[d.getUTCDay()]} ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
 }
+
+/** "Mar 4" */
+export function dayMonth(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+/** "Mar 3–10", "Feb 27–Mar 6", or one day ("Mar 4"). */
+export function dateSpan(from: string, to: string): string {
+  if (from === to) return dayMonth(from);
+  return from.slice(0, 7) === to.slice(0, 7) ? `${dayMonth(from)}–${new Date(`${to}T00:00:00Z`).getUTCDate()}` : `${dayMonth(from)}–${dayMonth(to)}`;
+}
