@@ -5,6 +5,7 @@ import { listBookings, tripPlan } from "../bookings.ts";
 import { checkAndNotify } from "../check.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
 import { agencyDesk, hubHealth } from "../desk.ts";
+import { tripGuide } from "../guide.ts";
 import { setHotelFeedback, type Verdict } from "../hotels.ts";
 import { assetType, notebookFile, tripFolder, tripNotebook } from "../notebook.ts";
 import { tripOverview } from "../overview.ts";
@@ -84,6 +85,14 @@ export function createApp(deps: AppDeps) {
   app.get("/trips/:id/plan", async (c) => {
     const trip = await getTrip(deps.db, c.req.param("id"));
     return c.json(tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), deps.now().toISOString().slice(0, 10)));
+  });
+
+  /** The offline guide, as the one file that goes on the phone. ?download=1 saves it. */
+  app.get("/trips/:id/guide", async (c) => {
+    const trip = await getTrip(deps.db, c.req.param("id"));
+    if (c.req.query("download") === "1") c.header("Content-Disposition", `attachment; filename="${trip.slug}.html"`);
+    c.header("Cache-Control", "no-store");
+    return c.html(await tripGuide(deps, trip));
   });
 
   /** One owner's verdict on a hotel: love, like, maybe, no (null removes it). */

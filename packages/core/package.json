@@ -6,6 +6,7 @@
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
     "@travel-hub/watch": "*",
-    "hono": "^4.13.17"
+    "hono": "^4.13.17",
+    "marked": "^18.4.2"
   }
 }

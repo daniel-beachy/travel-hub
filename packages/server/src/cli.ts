@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
-import { changesSince, checkAndNotify, describeTrip, getTrip, getWake, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, sendAgentPush, setWake, shortDate } from "@travel-hub/core";
+import { join, resolve } from "node:path";
+import { changesSince, checkAndNotify, describeTrip, getTrip, getWake, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, sendAgentPush, setWake, shortDate, tripGuide } from "@travel-hub/core";
 import { formatMoney, listAlerts, listWatches } from "@travel-hub/watch";
 import { type AppContext, openContext, subscribeUrl } from "./context.ts";
+import { DEFAULT_GUIDE_DIR, guideFile, guideSyncDir, setGuideSyncDir, syncGuides, writeGuide } from "./guideFiles.ts";
 import { APP_PATH, appBuildBlocker, buildDashboard, buildMacApp } from "./macApp.ts";
 import { runMcpServer } from "./mcp.ts";
 import { tripsRoot } from "./notebookStore.ts";
@@ -22,6 +24,11 @@ const HELP = `Travel Hub
   th trip save <file.json>   create or update a trip from {"name", "trip"?, "status"?, "notes"?, "spec"}
   th trip list               saved trips
   th trip show <id|slug>     a trip's cheapest whole-trip options
+  th guide <id|slug> [--out <file>]
+                             write a trip's offline guide (private: it has confirmation numbers)
+  th guide sync on [--dir <folder>] | off | status
+                             keep booked trips' guides in a synced folder for the phone
+                             (default: iCloud Drive › Travel Guides)
   th watches                 every watch with its latest check
   th alerts                  recent alerts
   th notify setup|test|show  phone notifications through ntfy
@@ -58,6 +65,13 @@ async function check(args: string[]): Promise<number> {
     let selected: number[] | undefined = ids.length ? ids : undefined;
     if (all) selected = (await listWatches(ctx.deps.db, { namespace: NAMESPACE, activeOnly: true })).map((w) => w.id);
     try {
+      // Before the checks, so a booking reaches the phone even when no price is due.
+      await syncGuides(ctx.deps).then(
+        (paths) => {
+          for (const p of paths) log(`guide updated: ${p}`);
+        },
+        (err) => log(`guide sync failed: ${err instanceof Error ? err.message : String(err)}`),
+      );
       const run = await checkAndNotify(ctx.deps, { ids: selected });
       if (run.outcomes.length === 0) {
         if (!scheduled) console.log("Nothing due. Use --all to check everything now.");
@@ -142,6 +156,32 @@ async function trip(args: string[]): Promise<number> {
       return 0;
     }
     throw new Error(`Unknown: th trip ${sub}`);
+  });
+}
+
+async function guide(args: string[]): Promise<number> {
+  const [sub, arg] = args;
+  const flag = (name: string) => {
+    const i = args.indexOf(`--${name}`);
+    return i >= 0 ? args[i + 1] : undefined;
+  };
+  return withContext(async (ctx) => {
+    if (!sub) throw new Error("Usage: th guide <id|slug> [--out <file>], or th guide sync on|off|status");
+    if (sub === "sync") {
+      if (arg === "on") {
+        const dir = flag("dir");
+        await setGuideSyncDir(ctx.deps.db, dir ? resolve(dir) : DEFAULT_GUIDE_DIR);
+        for (const p of await syncGuides(ctx.deps)) console.log(`Wrote ${p}`);
+      } else if (arg === "off") await setGuideSyncDir(ctx.deps.db, null);
+      const dir = await guideSyncDir(ctx.deps.db);
+      console.log(dir ? `On: booked trips' guides are kept in ${dir}, updated by the scheduled check.` : "Off: no guide leaves the private data folder.");
+      return 0;
+    }
+    const t = await getTrip(ctx.deps.db, sub);
+    const out = flag("out");
+    const path = out ? resolve(out) : guideFile(join(ctx.paths.root, "guides"), t);
+    console.log(`${writeGuide(path, await tripGuide(ctx.deps, t)) ? "Wrote" : "Already up to date:"} ${path}`);
+    return 0;
   });
 }
 
@@ -263,6 +303,8 @@ export async function main(args: string[]): Promise<number> {
       return runMcpServer();
     case "trip":
       return trip(rest);
+    case "guide":
+      return guide(rest);
     case "watches":
       return withContext(async (ctx) => {
         for (const w of await listWatches(ctx.deps.db, { namespace: NAMESPACE })) {

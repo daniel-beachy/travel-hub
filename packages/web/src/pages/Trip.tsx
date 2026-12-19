@@ -110,7 +110,7 @@ export function Trip() {
         ))}
       </div>
 
-      {tab === "bookings" && <BookingsTab plan={plan} />}
+      {tab === "bookings" && <BookingsTab slug={trip.slug} plan={plan} />}
       {tab === "plan" && <PlanTab slug={trip.slug} />}
       {tab === "team" && <TeamTab slug={trip.slug} />}
       {tab === "prices" && (

@@ -9,6 +9,7 @@ export * from "./dealAlerts.ts";
 export * from "./deals.ts";
 export * from "./deps.ts";
 export * from "./desk.ts";
+export * from "./guide.ts";
 export * from "./hotels.ts";
 export * from "./mcp/server.ts";
 export * from "./mcp/tools.ts";
