@@ -41,7 +41,7 @@ describe("deal rating", () => {
     expect(g(30000).verdict).toBe("good");
     expect(g(40000).verdict).toBe("typical");
     expect(g(60000).verdict).toBe("high");
-    expect(g(25000).summary).toBe("$250 for 2: $25 under Google's typical $275–$560 for this route at this time of year");
+    expect(g(25000).summary).toBe("$250 for 2: $25 under Google's typical $275–$560 for this route at this time of year, usually about $359");
     expect(g(25000).under_usual_pct).toBe(30); // vs the usual $359
   });
 

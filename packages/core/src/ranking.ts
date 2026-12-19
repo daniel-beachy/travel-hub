@@ -5,7 +5,7 @@ import { NAMESPACE } from "./deps.ts";
 import { hotelProfiles, ruledOut } from "./hotels.ts";
 import { type FlightDetail, type FlightOption, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
-import { gapNote, type LegSpec, legLayoverLimit, type Meals, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
+import { gapNote, type LegSpec, legLayoverLimit, legTimes, type Meals, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
 
 /** The cheapest current fare for one leg's route on one day. */
 export interface LegFare {
@@ -375,6 +375,13 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
   for (const leg of legs) {
     const b = inputs.booked?.legs.get(leg.id);
     if (b) notes.push(`${leg.label}: booked (${b.title}), priced at what you paid${b.price_cents === null ? " (no price recorded: counted as $0)" : ""}.`);
+    else {
+      const limits = [
+        ...Object.entries(leg.depart_after ?? {}).map(([ap, t]) => `leaving ${ap} at ${t} or later`),
+        ...Object.entries(leg.arrive_by ?? {}).map(([ap, t]) => `landing at ${ap} by ${t}`),
+      ];
+      if (limits.length) notes.push(`${leg.label}: only flights ${limits.join(" and ")}.`);
+    }
   }
   for (const stay of spec.stays) {
     const b = inputs.booked?.stays.get(stay.id);
@@ -516,7 +523,7 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
         if (!s || !leg.from.includes(s.from) || !leg.to.includes(s.to) || s.date < leg.dates.from || s.date > leg.dates.to) continue;
         seen.add(r.series);
         // Older checks stored fares before the layover limit existed: re-pick within it.
-        const picked = d?.best ? pickWithin(storedOptions(d), legLayoverLimit(trip.spec, leg)) : null;
+        const picked = d?.best ? pickWithin(storedOptions(d), legLayoverLimit(trip.spec, leg), legTimes(leg)) : null;
         if (r.last_price_cents === null || !picked?.best) {
           missing.push(r.series);
           continue;

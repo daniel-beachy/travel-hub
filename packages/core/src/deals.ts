@@ -115,7 +115,9 @@ export function rateDeal(input: DealInput): DealRating {
         : position === "above"
           ? `${formatMoney(price - g.high_cents, input.currency)} over Google's typical ${range}`
           : `${position === "low_end" ? "low end" : position === "high_end" ? "high end" : "middle"} of Google's typical ${range}`;
-    google = { kind: "typical_range", low_cents: g.low_cents, high_cents: g.high_cents, usual_cents: g.usual_cents, position, text };
+    // The percent shown beside a fare is against this, so the reason has to name it.
+    const usual = formatMoney(g.usual_cents ?? Math.round((g.low_cents + g.high_cents) / 2), input.currency);
+    google = { kind: "typical_range", low_cents: g.low_cents, high_cents: g.high_cents, usual_cents: g.usual_cents, position, text: `${text}, usually about ${usual}` };
     googleVerdict = position === "below" ? "great" : position === "low_end" ? "good" : position === "above" ? "high" : "typical";
   } else if (g?.kind === "pct" && g.pct_below_usual > -100 && g.pct_below_usual < 100) {
     const usual = Math.round(price / (1 - g.pct_below_usual / 100));

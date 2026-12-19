@@ -5,7 +5,8 @@
 // Opening the app starts `th serve` on 127.0.0.1 unless one is already
 // running, shows the dashboard, and stops the server it started on quit.
 //
-// `TravelHub --make-icon <dir.iconset>` draws the app icon instead.
+// `TravelHub --make-icon <dir.iconset>` draws the app icon instead, and
+// `TravelHub --make-icon-layer <file.png>` just its plane, for Icon Composer's format.
 
 import AppKit
 import WebKit
@@ -363,12 +364,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
 // MARK: Icon
 
-func drawIcon(_ size: CGFloat) {
+func drawIcon(_ size: CGFloat, glyphOnly: Bool = false) {
   // The macOS icon grid: an 824-point body centered on a 1024 canvas.
   let inset = size * 100 / 1024
   let body = NSRect(x: inset, y: inset, width: size - 2 * inset, height: size - 2 * inset)
   let radius = body.width * 0.225
   let shape = NSBezierPath(roundedRect: body, xRadius: radius, yRadius: radius)
+  if !glyphOnly { drawIconBody(size, shape) }
+  // The layer fills its whole canvas: macOS adds the rounded tile and its margin.
+  drawIconPlane(glyphOnly ? NSRect(x: 0, y: 0, width: size, height: size) : body)
+}
+
+func drawIconBody(_ size: CGFloat, _ shape: NSBezierPath) {
   NSGraphicsContext.saveGraphicsState()
   let shadow = NSShadow()
   shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
@@ -382,7 +389,9 @@ func drawIcon(_ size: CGFloat) {
     starting: NSColor(srgbRed: 0x0e / 255, green: 0x10 / 255, blue: 0x13 / 255, alpha: 1),
     ending: NSColor(srgbRed: 0x1c / 255, green: 0x20 / 255, blue: 0x27 / 255, alpha: 1))!
     .draw(in: shape, angle: 90)
+}
 
+func drawIconPlane(_ body: NSRect) {
   // A plane seen from above, flying up and to the right (Dan picked this, 2026-12-08).
   let accent = NSColor(srgbRed: 0x3b / 255, green: 0xa7 / 255, blue: 0xd9 / 255, alpha: 1)
   let w = body.width
@@ -432,11 +441,35 @@ func makeIcon(_ dir: String) -> Int32 {
   }
 }
 
+/// The foreground layer of AppIcon.icon: the plane alone, 1024 points square.
+func makeIconLayer(_ path: String) -> Int32 {
+  guard
+    let rep = NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024, bitsPerSample: 8, samplesPerPixel: 4,
+      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+  else { return 1 }
+  NSGraphicsContext.saveGraphicsState()
+  NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+  drawIcon(1024, glyphOnly: true)
+  NSGraphicsContext.restoreGraphicsState()
+  guard let png = rep.representation(using: .png, properties: [:]) else { return 1 }
+  do {
+    try png.write(to: URL(fileURLWithPath: path))
+    return 0
+  } catch {
+    FileHandle.standardError.write(Data("\(error)\n".utf8))
+    return 1
+  }
+}
+
 // MARK: Main
 
 let args = CommandLine.arguments
 if args.count >= 3 && args[1] == "--make-icon" {
   exit(makeIcon(args[2]))
+}
+if args.count >= 3 && args[1] == "--make-icon-layer" {
+  exit(makeIconLayer(args[2]))
 }
 
 let app = NSApplication.shared

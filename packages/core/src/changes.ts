@@ -7,7 +7,7 @@ import { type FlightDetail, parseFlightSeries, pickWithin } from "./providers/fl
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
 import { storedOptions } from "./ranking.ts";
 import { rateWatch } from "./ratings.ts";
-import { getTrip, legLayoverLimit, listTrips, type Trip, tripOwner } from "./trips.ts";
+import { getTrip, legLayoverLimit, legTimes, listTrips, type Trip, tripOwner } from "./trips.ts";
 
 export interface ChangeItem {
   watch_id: number;
@@ -201,7 +201,7 @@ async function watchChanges(
     if (w.kind === "flight") {
       const s = parseFlightSeries(r.series);
       const d = r.last_detail as FlightDetail | null;
-      const picked = d?.best ? pickWithin(storedOptions(d), leg ? legLayoverLimit(trip.spec, leg) : null).best : null;
+      const picked = d?.best ? pickWithin(storedOptions(d), leg ? legLayoverLimit(trip.spec, leg) : null, leg ? legTimes(leg) : undefined).best : null;
       if (s && picked && price !== null) {
         base.flight = { route: `${s.from}→${s.to}`, date: s.date, ...brief(picked, trip.spec.travelers) };
         if (base.url === base.flight.booking_url) base.url = null; // the same link, once

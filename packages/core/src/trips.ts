@@ -1,10 +1,10 @@
 import { first, InvalidInput, NotFound, retireWatches, type SqlDriver, upsertWatch, type Watch } from "@travel-hub/watch";
 import { addDays, dateRange, daysBetween, isDate } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
-import { DEFAULT_MAX_LAYOVER_HOURS, type FlightWatchParams, type MaxStops } from "./providers/flights.ts";
+import { DEFAULT_MAX_LAYOVER_HOURS, type FlightWatchParams, type LegTimes, type MaxStops } from "./providers/flights.ts";
 import type { StayWatchParams } from "./providers/stays.ts";
 
-export interface LegSpec {
+export interface LegSpec extends LegTimes {
   id: string;
   label: string;
   from: string[];
@@ -158,6 +158,22 @@ export function legLayoverLimit(spec: TripSpec, leg: LegSpec): number | null {
   return DEFAULT_MAX_LAYOVER_HOURS;
 }
 
+function clockTimes(v: unknown, airports: string[], what: string): Record<string, string> | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object") fail(`${what} must be an object of airport: "HH:MM"`);
+  const entries = Object.entries(v as Record<string, unknown>).map(([ap, t]): [string, string] => {
+    if (!airports.includes(ap.toUpperCase())) fail(`${what}.${ap} isn't one of this leg's airports (${airports.join(", ")})`);
+    if (typeof t !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) fail(`${what}.${ap} must be a 24-hour local time like "12:00"`);
+    return [ap.toUpperCase(), t];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+/** A leg's usable times of day, or undefined when it has none. */
+export function legTimes(leg: LegSpec): LegTimes | undefined {
+  return leg.depart_after || leg.arrive_by ? { depart_after: leg.depart_after, arrive_by: leg.arrive_by } : undefined;
+}
+
 /** Check a spec and fill defaults. Throws InvalidInput with a message Claude can act on. */
 export function validateSpec(input: unknown): TripSpec {
   const s = input as TripSpec;
@@ -178,7 +194,11 @@ export function validateSpec(input: unknown): TripSpec {
     if (l.max_stops !== undefined && !STOPS.includes(l.max_stops)) fail(`legs[${i}].max_stops must be one of ${STOPS.join(", ")}`);
     if (i > 0 && l.dates.to < s.legs[i - 1]!.dates.from) fail(`legs[${i}] ends before the previous leg starts`);
     if (l.max_layover_hours !== undefined) layoverHours(l.max_layover_hours, `legs[${i}].max_layover_hours`);
-    return { id: l.id, label: l.label?.trim() || l.id, from, to, dates: { from: l.dates.from, to: l.dates.to }, max_stops: l.max_stops ?? "ANY", max_layover_hours: l.max_layover_hours };
+    return { id: l.id, label: l.label?.trim() || l.id, from, to, dates: { from: l.dates.from, to: l.dates.to }, max_stops: l.max_stops ?? "ANY",
+      max_layover_hours: l.max_layover_hours,
+      depart_after: clockTimes(l.depart_after, from, `legs[${i}].depart_after`),
+      arrive_by: clockTimes(l.arrive_by, to, `legs[${i}].arrive_by`),
+    };
   });
   const order = legs.map((l) => l.id);
   const stayIds = new Set<string>();
@@ -347,6 +367,7 @@ export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date): Pro
       passengers: spec.travelers,
       max_stops: leg.max_stops,
       max_layover_hours: legLayoverLimit(spec, leg),
+      times: legTimes(leg),
       currency: spec.currency,
     };
     watches.push(

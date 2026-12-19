@@ -643,12 +643,13 @@ export const TOOLS: Tool[] = [
   {
     name: "save_trip",
     description: `Create a trip, or update one (pass trip). Saving creates or updates its watches, which run on a schedule; call check_now to price it right away.
-spec: { travelers, currency?, legs: [{ id, label, from: [airports], to: [airports], dates: { from, to }, max_stops?, max_layover_hours? }],
+spec: { travelers, currency?, legs: [{ id, label, from: [airports], to: [airports], dates: { from, to }, max_stops?, max_layover_hours?, depart_after?: { CODE: "HH:MM" }, arrive_by?: { CODE: "HH:MM" } }],
   stays: [{ id, label, query, after_leg, before_leg, min_nights?, max_nights?, min_rating?, min_stars?, shortlist?: [hotel keys],
     ground: { AIRPORT: cents for the party each way between that airport and the stay }, ground_notes?: { AIRPORT: how, e.g. "train + taxi, about 1 hour" }, ground_note?,
     tax_pct?: taxes and fees as % of the hotel price, used where Google gives no price with taxes; tax_note?, food_per_day_cents?: food for the party per day where meals aren't included (breakfast-only counts 75%), food_note?,
     hotels?: { HOTEL_KEY: { meals: "all_inclusive" | "breakfast" | "none", note?, ground?: { AIRPORT: cents each way, replacing the stay's for this hotel }, daily_local_cents?: a daily cost this hotel adds (e.g. taxis to a dive shop), daily_local_note?, refundable_pct?, refundable_note? } } (or use set_hotel_info),
     refundable?: true when the owners book refundable here: hotels are priced with their refundable premium where known }],
+  a leg's depart_after and arrive_by skip flights you can't make from the stay (local time per airport, e.g. noon where the transfer takes 4 hours); airports without one take any time,
   max_layover_hours?: longest layover on any leg in hours (default 8; null for none; legs can override with their own max_layover_hours),
   home_ground?: { AIRPORT: { cents, note } }, bag_fees?: { AIRLINE: cents per traveler per flight }, bag_note?,
   gap_notes?: { LEG_ID: why nothing is priced between that leg and the next, e.g. "staying with family" }, gap_places?: { LEG_ID: place name for those nights, e.g. "Porto" },

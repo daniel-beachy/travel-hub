@@ -5,11 +5,11 @@ import type { DealRating } from "./deals.ts";
 import type { Deps } from "./deps.ts";
 import { NAMESPACE } from "./deps.ts";
 import { type HotelProfile, hotelLinks, hotelProfiles, loved, ruledOut } from "./hotels.ts";
-import { type FlightDetail, type FlightOption, parseFlightSeries, pickWithin } from "./providers/flights.ts";
+import { type FlightDetail, type FlightOption, type LegTimes, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
 import { type HotelPick, loadRankInputs, type RankOptions, type RankResult, rankTiers, rankTrip, storedOptions, type Tier } from "./ranking.ts";
 import { rateWatch } from "./ratings.ts";
-import { getTrip, legLayoverLimit, type Trip, tripOwner } from "./trips.ts";
+import { getTrip, legLayoverLimit, legTimes, type Trip, tripOwner } from "./trips.ts";
 
 export interface FareCell {
   series: string;
@@ -73,12 +73,12 @@ export interface TripOverview {
   plan: TripPlan;
 }
 
-function fareCell(r: SeriesRow, maxLayoverHours: number | null, deal: DealRating | null): FareCell | null {
+function fareCell(r: SeriesRow, maxLayoverHours: number | null, times: LegTimes | undefined, deal: DealRating | null): FareCell | null {
   const s = parseFlightSeries(r.series);
   if (!s) return null;
   const stored = r.last_detail as FlightDetail | null;
   // Older checks stored fares before the layover limit existed: re-pick within it.
-  const picked = stored?.best ? pickWithin(storedOptions(stored), maxLayoverHours) : null;
+  const picked = stored?.best ? pickWithin(storedOptions(stored), maxLayoverHours, times) : null;
   const d = picked ? { best: picked.best, best_nonstop: picked.best_nonstop } : null;
   return {
     series: r.series,
@@ -111,7 +111,7 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
     const rated = watch ? await rateWatch(deps.db, watch, trip.spec.travelers, deps.now()) : null;
     const fares = rated
       ? rated.rows
-          .map((r) => fareCell(r, legLayoverLimit(trip.spec, leg), rated.ratings.get(r.series) ?? null))
+          .map((r) => fareCell(r, legLayoverLimit(trip.spec, leg), legTimes(leg), rated.ratings.get(r.series) ?? null))
           .filter((c): c is FareCell => !!c && leg.from.includes(c.from) && leg.to.includes(c.to) && c.date >= leg.dates.from && c.date <= leg.dates.to)
       : [];
     fares.sort((a, b) => a.date.localeCompare(b.date) || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));

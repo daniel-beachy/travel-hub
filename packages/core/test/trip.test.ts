@@ -1,6 +1,6 @@
 import { listAlerts, } from "@travel-hub/watch";
 import { describe, expect, it } from "vitest";
-import { checkAndNotify, cleanName, getTrip, layoverOk, layovers, legLayoverLimit, loadRankInputs, pickWithin, rankTrip, saveTrip, stayPairs, validateSpec } from "../src/index.ts";
+import { checkAndNotify, cleanName, getTrip, layoverOk, layovers, legLayoverLimit, legTimes, loadRankInputs, pickWithin, rankTrip, saveTrip, stayPairs, timesOk, validateSpec } from "../src/index.ts";
 import { fakeTools } from "./fakeTools.ts";
 import { setup, spec } from "./fixtures.ts";
 
@@ -199,5 +199,19 @@ describe("layover limit", () => {
     expect(legLayoverLimit(s, s.legs[0]!)).toBe(null);
     expect(legLayoverLimit(s, s.legs[1]!)).toBe(12);
     expect(() => validateSpec({ ...spec, max_layover_hours: 0 })).toThrow(/1 to 48/);
+  });
+
+  it("skips flights that leave too early or land too late for the stay", () => {
+    expect(timesOk(short, undefined)).toBe(true);
+    expect(timesOk(short, { depart_after: { HMA: "08:00" }, arrive_by: { BCH: "16:00" } })).toBe(true);
+    expect(timesOk(short, { depart_after: { HMA: "08:01" } })).toBe(false);
+    expect(timesOk(short, { arrive_by: { BCH: "15:59" } })).toBe(false);
+    expect(timesOk(short, { depart_after: { HMB: "12:00" } })).toBe(true);
+    expect(pickWithin([long, short], null, { arrive_by: { BCH: "10:00" } }).best).toBe(long);
+    const s = validateSpec({ ...spec, legs: spec.legs.map((l, i) => (i === 0 ? { ...l, depart_after: { [l.from[0]!]: "09:00" } } : l)) });
+    expect(legTimes(s.legs[0]!)).toEqual({ depart_after: { [s.legs[0]!.from[0]!]: "09:00" }, arrive_by: undefined });
+    expect(legTimes(s.legs[1]!)).toBeUndefined();
+    expect(() => validateSpec({ ...spec, legs: spec.legs.map((l) => ({ ...l, depart_after: { ZZZ: "09:00" } })) })).toThrow(/isn't one of this leg's airports/);
+    expect(() => validateSpec({ ...spec, legs: spec.legs.map((l) => ({ ...l, depart_after: { [l.from[0]!]: "9am" } })) })).toThrow(/24-hour/);
   });
 });

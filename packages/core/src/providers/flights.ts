@@ -60,9 +60,24 @@ export function layoverOk(o: Pick<FlightOption, "segments">, maxHours: number | 
   return layovers(o).every((m) => m <= maxHours * 60);
 }
 
-/** The cheapest option, and cheapest nonstop, among those within the layover limit. */
-export function pickWithin(options: FlightOption[], maxHours: number | null | undefined): { best: FlightOption | null; best_nonstop: FlightOption | null } {
-  const ok = options.filter((o) => layoverOk(o, maxHours)).sort((a, b) => a.price_cents - b.price_cents || a.duration_minutes - b.duration_minutes);
+/** Times of day a leg can work with, per airport and local to it ("HH:MM"): what the trip to or from the stay allows. */
+export interface LegTimes {
+  /** Earliest usable departure, by departure airport. */
+  depart_after?: Record<string, string>;
+  /** Latest usable landing, by arrival airport. */
+  arrive_by?: Record<string, string>;
+}
+
+/** Does the flight leave late enough and land early enough? Airports without a limit always pass. */
+export function timesOk(o: Pick<FlightOption, "segments" | "depart" | "arrive">, times: LegTimes | undefined): boolean {
+  const after = times?.depart_after?.[o.segments[0]?.from ?? ""];
+  const by = times?.arrive_by?.[o.segments.at(-1)?.to ?? ""];
+  return !(after && o.depart.slice(11, 16) < after) && !(by && o.arrive.slice(11, 16) > by);
+}
+
+/** The cheapest option, and cheapest nonstop, among those within the layover limit and the leg's times. */
+export function pickWithin(options: FlightOption[], maxHours: number | null | undefined, times?: LegTimes): { best: FlightOption | null; best_nonstop: FlightOption | null } {
+  const ok = options.filter((o) => layoverOk(o, maxHours) && timesOk(o, times)).sort((a, b) => a.price_cents - b.price_cents || a.duration_minutes - b.duration_minutes);
   return { best: ok[0] ?? null, best_nonstop: ok.find((o) => o.stops === 0) ?? null };
 }
 
@@ -173,6 +188,8 @@ export interface FlightWatchParams {
   max_stops?: MaxStops;
   /** Skip fares with a longer layover; null for no limit. Default DEFAULT_MAX_LAYOVER_HOURS. */
   max_layover_hours?: number | null;
+  /** Skip fares that leave too early or land too late for the stay. */
+  times?: LegTimes;
   currency?: string;
 }
 
@@ -213,7 +230,7 @@ export function flightProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Pro
           try {
             const { options: all, insights } = await searchFlightsWithInsights(deps, { from, to, date, passengers: p.passengers, max_stops: p.max_stops, currency: p.currency });
             const limit = p.max_layover_hours === undefined ? DEFAULT_MAX_LAYOVER_HOURS : p.max_layover_hours;
-            const options = all.filter((o) => layoverOk(o, limit));
+            const options = all.filter((o) => layoverOk(o, limit) && timesOk(o, p.times));
             const best = options[0] ?? null;
             const nonstop = options.find((o) => o.stops === 0) ?? null;
             const detail: FlightDetail | null = best
