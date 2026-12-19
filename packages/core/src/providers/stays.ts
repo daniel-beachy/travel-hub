@@ -141,6 +141,12 @@ export function parseStaySeries(series: string): { key: string; check_in: string
   return key && isDate(check_in) && isDate(check_out) ? { key, check_in, check_out } : null;
 }
 
+/** Pause between hotel searches, and the longest it grows to when Google says to slow down (HTTP 429). */
+const GAP_MS = 1000;
+const MAX_GAP_MS = 16_000;
+/** This many "slow down" answers in a row ends the check; what it found is kept and the rest waits for the next one. */
+const GIVE_UP_AFTER = 4;
+
 /**
  * One quote per hotel per (check-in, check-out): the stay's total at Google's
  * nightly price. Only shortlisted hotels can alert; the rest are recorded
@@ -153,6 +159,26 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provi
     const quotes: Quote[] = [];
     const errors: string[] = [];
     let calls = 0;
+    let gap = GAP_MS;
+    let refused = 0;
+    /** Run one search after the pause, noting a failure instead of throwing. */
+    const ask = async (what: string, search: () => Promise<StayOption[]>): Promise<StayOption[]> => {
+      if (refused >= GIVE_UP_AFTER) return [];
+      try {
+        if (calls++ > 0) await deps.sleep(gap);
+        const found = await search();
+        refused = 0;
+        return found;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errors.push(`${what}: ${msg}`);
+        if (/\b429\b/.test(msg)) {
+          refused++;
+          gap = Math.min(MAX_GAP_MS, gap * 2);
+        }
+        return [];
+      }
+    };
     for (const pair of p.pairs) {
       const seen = new Set<string>();
       const push = (o: StayOption) => {
@@ -167,25 +193,14 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provi
           quiet: !shortlist.has(o.key),
         });
       };
-      try {
-        if (calls++ > 0) await deps.sleep(1000);
-        for (const o of await searchStays(deps, { query: p.query, ...pair, adults: p.adults, currency: p.currency })) push(o);
-      } catch (err) {
-        errors.push(`${p.query} ${pair.check_in}: ${err instanceof Error ? err.message : String(err)}`);
-      }
+      for (const o of await ask(`${p.query} ${pair.check_in}`, () => searchStays(deps, { query: p.query, ...pair, adults: p.adults, currency: p.currency }))) push(o);
       for (const key of shortlist) {
         if (seen.has(key)) continue;
-        try {
-          await deps.sleep(1000);
-          const json = await stayDetails(deps, { key, ...pair, currency: p.currency });
-          for (const o of parseStays(json, pair.check_in, pair.check_out, p.currency)) push(o);
-        } catch (err) {
-          errors.push(`${key} ${pair.check_in}: ${err instanceof Error ? err.message : String(err)}`);
-        }
+        for (const o of await ask(`${key} ${pair.check_in}`, async () => parseStays(await stayDetails(deps, { key, ...pair, currency: p.currency }), pair.check_in, pair.check_out, p.currency))) push(o);
       }
     }
     if (quotes.length === 0 && errors.length > 0) throw new Error(errors.slice(0, 3).join("; "));
-    if (errors.length) deps.log?.(`  ${errors.length} stay searches failed: ${errors[0]}`);
+    if (errors.length) deps.log?.(`  ${errors.length} stay searches failed${refused >= GIVE_UP_AFTER ? "; Google asked to slow down, so the rest waits for the next check" : ""}: ${errors[0]}`);
     return { provider: "stays", quotes };
   };
 }

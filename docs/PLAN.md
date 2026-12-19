@@ -39,7 +39,7 @@ All free. Each provider sits behind one interface so a broken one can be swapped
 | Flights | [`fli`](https://github.com/punitarani/fli) (PyPI `flights`): Google Flights' own, unofficial API | `--format json`. Prices are the total for all passengers. Google ignores the checked-bag filter, so bag fees come from the trip's per-airline table. |
 | Stays | [`stays`](https://pypi.org/project/stays/): Google Hotels' own, unofficial API | `display_price` is Google's nightly price, usually before taxes and fees. Returns hotels, resorts and vacation rentals. 25 results at most per search. |
 | Fallback (M2) | SerpApi free plan (250 searches a month) | Only if `fli` or `stays` breaks. The owner creates the account; the key goes in the Keychain. |
-| Airbnb (M2) | `pyairbnb`, unofficial | Saved listings only. |
+| Airbnb | Not built (2026-12-18) | `pyairbnb` gets in by posing as Chrome to pass Airbnb's bot checks. Use `search_stays` with `property_type: VACATION_RENTALS`. |
 | Offers | Recorded through MCP by Claude; page-change watch on the offer's page (`watch_page`, 2026-12-18) | Dive courses, fun dives, tours. |
 
 **Google's own signals (2026-12-12).** `py/th_py.py` runs `fli flights` and `stays search` exactly like their CLIs, but keeps what the libraries read from Google and then drop: Google Flights' typical price range, usual price and price history for the route and season (`price_insights`), and each hotel's "N% less than usual" badge (`deal_pct`, which `stays` declares but never parses), its nightly price with taxes and fees, and its Maps id. If anything in it fails it prints the library's own output unchanged.
@@ -140,7 +140,7 @@ Local at `http://127.0.0.1:5210`, and in a Mac window (`Travel Hub.app`, one Swi
 Each ends at a checkpoint where the owner uses it.
 
 1. **M1: watching and dashboard.** Watch core, flight and stay providers, trips and their watches, ranking, ntfy alerts (`new_low`, `below_target`, `trip_best`, `watch_error`), the MCP tools above, launchd, the dashboard and the Mac app, then a `ui-qa` quality pass. Checkpoint: choosing and booking the first trip's flights with it.
-2. **M2: more sources.** SerpApi fallback, Airbnb listings, offers recorded through MCP with page-change watches, a weekly summary push, another quality pass.
+2. **M2: more sources.** SerpApi fallback, offers recorded through MCP with page-change watches, a weekly summary push, another quality pass.
 3. **Agency A (2026-12-15): the office.** Tiers, the health page and `results_drop` alerts, the agency tables and MCP tools, the agency desk, the trip page's Plan & research and Team tabs; quality pass.
 4. **Agency B: the team.** Role instructions in the owner's notes (folding in the daily deal watch), the scheduled lead, weekly review and debrief tasks (registered with Mac Hub), the interview and debrief recipes, the brief and journal templates, the style profile, the usage budget.
 5. **Agency C (2026-12-17):** bookings with booked parts fixed in the ranking, like-for-like alerts against a booked stay, refundable vs lowest price, the owners' hotel feedback, the plan and fit check (below). **Agency D (2026-12-18):** the private offline trip guide (below).
