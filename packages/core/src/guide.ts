@@ -161,8 +161,8 @@ p{margin:.4rem 0}
 a{color:var(--accent)}
 .sub,.quiet,.night,footer{color:var(--muted)}
 nav{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);margin-top:1rem}
-nav div{max-width:42rem;margin:0 auto;display:flex;gap:.25rem;padding:0 .5rem;overflow-x:auto}
-nav a{flex:none;padding:.7rem .6rem;min-height:44px;text-decoration:none;font-weight:600;font-size:.95rem}
+nav div{max-width:42rem;margin:0 auto;display:flex;padding:0 .5rem;overflow-x:auto}
+nav a{flex:none;padding:.7rem .5rem;min-height:44px;text-decoration:none;font-weight:600;font-size:.95rem}
 .card,.day,.more{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 .75rem}
 .card{padding:1rem}
 .kind{margin:0;color:var(--muted);font-size:.85rem}
@@ -174,7 +174,8 @@ dl div{padding:.5rem 0;border-top:1px solid var(--line)}
 dl div:first-child{border-top:0}
 dt{color:var(--muted);font-size:.85rem}
 dd{margin:0}
-dd a,.items a{display:inline-block;padding:.15rem 0}
+.items a{display:inline-block;padding:.15rem 0}
+dd a{display:inline-block;padding:.5rem 0}
 summary{cursor:pointer;min-height:44px;padding:.75rem 1rem;font-weight:600;list-style-position:inside}
 summary small{display:block;color:var(--muted);font-weight:400;font-size:.95rem}
 .day>:not(summary),.more>:not(summary){margin-left:1rem;margin-right:1rem}
@@ -186,6 +187,8 @@ summary small{display:block;color:var(--muted);font-weight:400;font-size:.95rem}
 .time{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.95rem;padding-top:.1rem}
 .md ul,.md ol{padding-left:1.2rem;margin:.4rem 0}
 .md li{margin:.25rem 0}
+.md a[href^="tel:"]{display:inline-block;padding:.6rem 0}
+.md>:first-child{margin-top:0}
 .md h3,.md h4{margin:1rem 0 .25rem;font-size:1rem}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;font-size:.95rem}
@@ -236,7 +239,7 @@ ${nav ? `<nav aria-label="Sections"><div>${nav}</div></nav>` : ""}
 <main>
 ${dates.length ? `<section id="days"><h2>Day by day</h2>${dates.map((d) => dayBlock(d, planned.get(d), notes.days.get(d))).join("\n")}</section>` : ""}
 ${plan.bookings.length ? `<section id="bookings"><h2>Bookings</h2>${plan.bookings.map(bookingCard).join("\n")}</section>` : ""}
-${sections.length ? `<section id="more"><h2>Good to know</h2>${sections.map((s) => `<details class="more md" id="${s.id}"><summary>${esc(s.title)}</summary>${s.html}</details>`).join("\n")}</section>` : ""}
+${sections.length ? `<section id="more"><h2>Good to know</h2>${sections.map((s) => `<details class="more" id="${s.id}"><summary>${esc(s.title)}</summary><div class="md">${s.html}</div></details>`).join("\n")}</section>` : ""}
 ${left.length ? `<section id="left"><h2>Still to sort out</h2><ul class="left">${left.map((c) => `<li>${esc(c.text)}</li>`).join("")}</ul></section>` : ""}
 <footer>${guideStamp(stamp)} Private: it has your confirmation numbers, so don't post it anywhere public.</footer>
 </main>
