@@ -8,8 +8,8 @@ export function dealWorthShowing(d: DealRating | null | undefined): d is DealRat
   return !!d && (d.verdict === "great" || d.verdict === "good" || d.verdict === "high");
 }
 
-/** "Great deal · 31% under usual", coloured by verdict, with the rating's full reason on hover. */
-export function DealMark({ deal, short = false }: { deal: DealRating | null | undefined; short?: boolean }) {
+/** "Great deal · 31% under usual", coloured by verdict. A button: tapping it shows the rating's full reason, which the parent renders under `controls`. */
+export function DealMark({ deal, short = false, open, onToggle, controls }: { deal: DealRating | null | undefined; short?: boolean; open: boolean; onToggle: () => void; controls: string }) {
   if (!dealWorthShowing(deal)) return null;
   const tone = deal.verdict === "high" ? "text-alert" : "text-good";
   const pct = deal.under_usual_pct;
@@ -17,10 +17,16 @@ export function DealMark({ deal, short = false }: { deal: DealRating | null | un
   const word = deal.verdict === "great" ? "great" : deal.verdict === "good" ? "good" : "high";
   const text = short ? `${word}${pct !== null && Math.abs(pct) >= 5 ? (pct > 0 ? ` −${pct}%` : ` +${-pct}%`) : ""}` : [WORD[deal.verdict], pctText].filter(Boolean).join(" · ");
   return (
-    <span className={`text-[11px] whitespace-nowrap ${tone} ${deal.verdict === "great" ? "font-semibold" : ""}`} title={deal.summary}>
+    <button
+      type="button"
+      className={`cursor-pointer text-[11px] whitespace-nowrap hover:underline max-sm:min-h-11 max-sm:min-w-11 ${tone} ${deal.verdict === "great" ? "font-semibold" : ""} ${open ? "underline" : ""}`}
+      title={deal.summary}
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+    >
       {text}
-      <span className="sr-only">: {deal.summary}</span>
-    </span>
+    </button>
   );
 }
 
@@ -33,9 +39,9 @@ export function HotelLinks({ links, only }: { links: Record<string, string>; onl
   const shown = only ? keys.filter((k) => only.includes(k)) : keys;
   if (shown.length === 0) return null;
   return (
-    <span className="inline-flex flex-wrap gap-x-2.5 gap-y-0.5">
+    <span className="inline-flex flex-wrap gap-x-2.5 gap-y-0.5 max-sm:gap-x-4">
       {shown.map((k) => (
-        <a key={k} className="tap inline-flex items-center gap-0.5 text-accent hover:underline" href={links[k]} target="_blank" rel="noreferrer">
+        <a key={k} className="tap inline-flex items-center gap-0.5 text-accent hover:underline max-sm:min-h-11" href={links[k]} target="_blank" rel="noreferrer">
           {LINK_LABEL[k] ?? k.replace(/_/g, " ")} <ExternalIcon />
         </a>
       ))}

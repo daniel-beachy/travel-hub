@@ -50,7 +50,7 @@ export function AlertList({ alerts, empty, dismissable = true }: { alerts: Alert
                 {url && (
                   <>
                     {" "}
-                    <a className="text-accent hover:underline" href={url} target="_blank" rel="noreferrer">
+                    <a className="tap text-accent hover:underline" href={url} target="_blank" rel="noreferrer">
                       See it
                     </a>
                   </>

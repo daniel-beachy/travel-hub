@@ -1,5 +1,5 @@
 import type { FareCell, RankedTrip, TripOverview } from "@travel-hub/core";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { AlertList } from "../components/AlertList.tsx";
 import { BookingsTab, HotelFeedback, planAttention } from "../components/Bookings.tsx";
@@ -181,7 +181,7 @@ export function Trip() {
                   key={k}
                   type="button"
                   aria-pressed={sort === k}
-                  className={`btn !min-h-0 px-2 py-0.5 text-[12px] ${sort === k ? "!border-accent bg-accent-wash text-ink" : ""}`}
+                  className={`btn px-2 py-0.5 text-[12px] max-sm:min-w-11 max-sm:justify-center max-sm:px-3 sm:!min-h-0 ${sort === k ? "!border-accent bg-accent-wash text-ink" : ""}`}
                   onClick={() => setParam("sort", k === "total" ? "total" : "")}
                 >
                   {label}
@@ -376,7 +376,7 @@ function RankedRow({ r, origins, rank, spec, sort, hotels }: { r: RankedTrip; or
                   <div className="text-muted max-sm:col-span-2">
                     {plural(place.nights, "night")} <span className="text-faint">· {place.label}</span>
                   </div>
-                  <div className="min-w-0 text-muted">{place.note ? lowerFirst(place.note).replace(/^./, (c) => c.toUpperCase()) : "Not priced"}</div>
+                  <div className="min-w-0 text-muted">{place.note ? "No lodging priced; see the notes below" : "Not priced"}</div>
                   <div className="num text-right text-faint">{money(0)}</div>
                 </div>
               )}
@@ -395,6 +395,8 @@ function RankedRow({ r, origins, rank, spec, sort, hotels }: { r: RankedTrip; or
 
 function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Spec["stays"][number]; row?: HotelRow }) {
   const deal = row?.prices[s.check_in]?.deal;
+  const [why, setWhy] = useState(false);
+  const whyId = useId();
   const tin = s.transfers.find((t) => t.way === "in");
   const tout = s.transfers.find((t) => t.way === "out");
   const sub = (label: string, text: ReactNode, cents: number, key: string) => (
@@ -426,10 +428,15 @@ function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Sp
             {MEALS_LABEL[s.meals]}
           </span>
           {(dealWorthShowing(deal) || row) && (
-            <span className="ml-2 inline-flex flex-wrap items-baseline gap-x-2.5 align-middle text-[12px]">
-              <DealMark deal={deal} />
+            <span className="ml-2 inline-flex flex-wrap items-baseline gap-x-2.5 align-middle text-[12px] max-sm:ml-0 max-sm:flex max-sm:gap-x-4">
+              <DealMark deal={deal} open={why} onToggle={() => setWhy(!why)} controls={whyId} />
               {row && <HotelLinks links={row.links} only={["google_photos", "google_maps"]} />}
             </span>
+          )}
+          {why && dealWorthShowing(deal) && (
+            <div id={whyId} className="text-[12px] text-muted">
+              {deal.summary}
+            </div>
           )}
         </div>
         <div className="num text-right">{money(s.hotel.total_cents)}</div>
@@ -450,12 +457,16 @@ function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Sp
 }
 
 function LengthTable({ data }: { data: Overview }) {
-  const rows = data.ranking.by_length;
+  // Out and back the same day isn't a trip length worth comparing.
+  const rows = data.ranking.by_length.filter((r) => r.nights > 0);
   if (rows.length <= 1) return null;
   const minPer = Math.min(...rows.map((r) => r.per_night_cents));
+  const extraOf = (i: number) => (i > 0 && rows[i - 1]!.nights === rows[i]!.nights - 1 ? rows[i]!.total_cents - rows[i - 1]!.total_cents : null);
+  const flying = rows.some((r) => r.places.reduce((n, p) => n + p.nights, 0) < r.nights);
+  const cheaperLonger = rows.some((_, i) => (extraOf(i) ?? 1) <= 0);
   return (
     <Card title="Cost by trip length" action="Cheapest option of each length, with your filters">
-      <div className="relative overflow-x-auto px-4 pt-2 pb-3.5">
+      <div className="relative overflow-x-auto px-4 pt-2 pb-2">
         <table className="w-full min-w-[420px] text-[13px]">
           <thead>
             <tr className="text-left text-[11.5px] text-muted">
@@ -467,26 +478,29 @@ function LengthTable({ data }: { data: Overview }) {
           </thead>
           <tbody>
             {rows.map((r, i) => {
-              const prev = rows[i - 1];
-              const extra = prev && prev.nights === r.nights - 1 ? r.total_cents - prev.total_cents : null;
+              const extra = extraOf(i);
               return (
                 <tr key={r.nights} className="border-t border-line-soft align-top">
                   <td className="py-1.5 pr-3">
                     <div className="font-medium">{plural(r.nights, "night")}</div>
-                    <div className="text-[11.5px] text-muted">{placesText(r.nights, r.places)}</div>
+                    <div className="text-[11.5px] text-muted">{r.places.length === 0 ? (r.nights === 1 ? "On an overnight flight, none there" : "On overnight flights, none there") : placesText(r.nights, r.places)}</div>
                   </td>
                   <td className="num py-1.5 pr-3 text-right">{money(r.total_cents)}</td>
                   <td className="num py-1.5 pr-3 text-right">
                     <span className={r.per_night_cents === minPer ? "rounded bg-good-wash px-1.5 py-0.5 font-semibold text-good" : ""}>{money(r.per_night_cents)}</span>
                   </td>
-                  <td className="num py-1.5 text-right text-muted">{extra === null ? "—" : `${extra >= 0 ? "+" : "−"}${money(Math.abs(extra))}`}</td>
+                  <td className="num py-1.5 text-right text-muted">{extra === null ? "—" : extra > 0 ? `+${money(extra)}` : extra === 0 ? "Same price" : `${money(-extra)} less`}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-        <p className="mt-2 text-[12px] text-muted">“One more night” is what this length costs over one night shorter: the price of an extra day.</p>
       </div>
+      <p className="px-4 pb-3.5 text-[12px] text-muted">
+        “One more night” is what this length costs over one night shorter: the price of an extra day.
+        {cheaperLonger && " Where it's the same price or less, the longer trip can use a day with cheaper flights."}
+        {flying && " Nights away run from the day you leave to the day you land home, so an overnight flight counts as a night away but not as a night there."}
+      </p>
     </Card>
   );
 }
@@ -496,6 +510,9 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
   const dates = [...new Set(fares.map((f) => f.date))].sort();
   const priced = fares.map((f) => f.price_cents).filter((v): v is number => v !== null);
   const min = priced.length ? Math.min(...priced) : null;
+  // The fare whose deal reason is showing, as "date route".
+  const [why, setWhy] = useState<string | null>(null);
+  const whyId = useId();
   return (
     <Card
       title={`${label}: fares for 2 by day`}
@@ -513,7 +530,8 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
       {fares.length === 0 ? (
         <Empty>No fares yet.</Empty>
       ) : (
-        <div className="relative overflow-x-auto px-4 pt-2 pb-3.5">
+        <>
+        <div className="relative overflow-x-auto px-4 pt-2 pb-2">
           <table className="w-full text-[13px]" style={{ minWidth: `${90 + routes.length * 120}px` }}>
             <thead>
               <tr className="text-left text-[11.5px] text-muted">
@@ -526,45 +544,63 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
               </tr>
             </thead>
             <tbody>
-              {dates.map((d) => (
-                <tr key={d} className="border-t border-line-soft align-top">
-                  <td className="sticky left-0 z-10 bg-panel py-1.5 pr-3 whitespace-nowrap">
-                    <span className="sm:hidden">{dayShort(d)}</span>
-                    <span className="max-sm:hidden">{day(d)}</span>
-                  </td>
-                  {routes.map((r) => {
-                    const f = fares.find((x) => x.date === d && `${x.from}→${x.to}` === r);
-                    if (!f || f.price_cents === null) return <td key={r} className="py-1.5 pr-3 text-right text-faint">{f ? "None" : "—"}</td>;
-                    const best = f.price_cents === min;
-                    return (
-                      <td key={r} className="py-1.5 pr-3 text-right">
-                        <a href={f.url ?? undefined} target="_blank" rel="noreferrer" className="tap num hover:underline" title="Open in Google Flights">
-                          <span className={best ? "rounded bg-good-wash px-1.5 py-0.5 font-semibold text-good" : ""}>{money(f.price_cents)}</span>
-                        </a>
-                        <div className="text-[11px] whitespace-nowrap text-muted">
-                          {f.best ? `${f.best.airlines.join("/")} · ${stopsLabel(f.best.stops).toLowerCase()}` : ""}
-                          {f.low_cents !== null && f.low_cents < f.price_cents && <span className="text-faint"> · low {money(f.low_cents)}</span>}
-                        </div>
-                        {f.best_nonstop && f.best_nonstop.price_cents !== f.price_cents && (
-                          <div className="num text-[11px] whitespace-nowrap text-faint">nonstop {money(f.best_nonstop.price_cents)}</div>
-                        )}
-                        {dealWorthShowing(f.deal) && (
-                          <div>
-                            <DealMark deal={f.deal} short />
-                          </div>
-                        )}
+              {dates.flatMap((d) => {
+                const whyFare = fares.find((f) => why === `${f.date} ${f.from}→${f.to}` && f.date === d);
+                return [
+                  <tr key={d} className="border-t border-line-soft align-top">
+                    <td className="sticky left-0 z-10 bg-panel py-1.5 pr-3 whitespace-nowrap">
+                      <span className="sm:hidden">{dayShort(d)}</span>
+                      <span className="max-sm:hidden">{day(d)}</span>
+                    </td>
+                    {routes.map((r) => {
+                      const f = fares.find((x) => x.date === d && `${x.from}→${x.to}` === r);
+                      if (!f || f.price_cents === null) return <td key={r} className="py-1.5 pr-3 text-right text-faint">{f ? "None" : "—"}</td>;
+                      const best = f.price_cents === min;
+                      return (
+                        <td key={r} className="py-1.5 pr-3 text-right">
+                          <a href={f.url ?? undefined} target="_blank" rel="noreferrer" className="group block max-sm:min-h-11" title="Open in Google Flights">
+                            <span className={`num group-hover:underline ${best ? "rounded bg-good-wash px-1.5 py-0.5 font-semibold text-good" : ""}`}>{money(f.price_cents)}</span>
+                            <div className="text-[11px] whitespace-nowrap text-muted">
+                              {f.best ? `${f.best.airlines.join("/")} · ${stopsLabel(f.best.stops).toLowerCase()}` : ""}
+                              {f.low_cents !== null && f.low_cents < f.price_cents && <span className="text-faint"> · low {money(f.low_cents)}</span>}
+                            </div>
+                            {f.best_nonstop && f.best_nonstop.price_cents !== f.price_cents && (
+                              <div className="num text-[11px] whitespace-nowrap text-faint">nonstop {money(f.best_nonstop.price_cents)}</div>
+                            )}
+                          </a>
+                          {dealWorthShowing(f.deal) && (
+                            <div>
+                              <DealMark deal={f.deal} short open={why === `${d} ${r}`} onToggle={() => setWhy((w) => (w === `${d} ${r}` ? null : `${d} ${r}`))} controls={whyId} />
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>,
+                  whyFare && dealWorthShowing(whyFare.deal) ? (
+                    <tr key={`${d}-why`} id={whyId}>
+                      <td colSpan={routes.length + 1} className="bg-accent-wash/40 px-3 py-2">
+                        <WhyNote>
+                          {day(d)}, {whyFare.from} → {whyFare.to}: {whyFare.deal.summary}
+                        </WhyNote>
                       </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                    </tr>
+                  ) : null,
+                ];
+              })}
             </tbody>
           </table>
-          {fares.some((f) => dealWorthShowing(f.deal)) && <p className="mt-2 text-[12px] text-muted">Great, good and high compare each fare with Google's usual range for that route and time of year, or with its own price history; hover for the reason.</p>}
         </div>
+          {fares.some((f) => dealWorthShowing(f.deal)) && <p className="px-4 pb-3.5 text-[12px] text-muted">Great, good and high compare each fare with Google's usual range for that route and time of year, or with its own price history; tap one for the reason.</p>}
+        </>
       )}
     </Card>
   );
+}
+
+/** A reason under a table row: stays in view while the table scrolls sideways, and wraps to the phone's width. */
+function WhyNote({ children }: { children: ReactNode }) {
+  return <div className="sticky left-3 text-[12px] break-words whitespace-normal text-muted max-sm:w-[calc(100vw-5.75rem)] sm:max-w-[46rem]">{children}</div>;
 }
 
 const isDeal = (d: { verdict: string } | null | undefined) => d?.verdict === "great" || d?.verdict === "good";
@@ -573,6 +609,11 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
   const meals = (h: { key: string; name: string }): Meals => spec?.hotels?.[h.key]?.meals ?? (/all[\s-]*inclusive/i.test(h.name) ? "all_inclusive" : "unknown");
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  // The price whose reason is showing.
+  const [why, setWhy] = useState<{ hotel: string; date: string } | null>(null);
+  const whyId = useId();
+  const priceNote = (p: HotelRow["prices"][string] | undefined) =>
+    p?.nightly_cents ? [p.deal?.summary, p.nightly_with_taxes_cents ? `${money(p.nightly_with_taxes_cents)}/night with taxes and fees` : null].filter(Boolean).join(" · ") : "";
   const shown = all ? stay.hotels : stay.hotels.filter((h, i) => h.shortlisted || i < 8);
   return (
     <Card
@@ -637,15 +678,39 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                       const p = h.prices[d];
                       const deal = dealWorthShowing(p?.deal) ? p!.deal! : null;
                       const tone = !deal ? "" : deal.verdict === "great" ? "rounded bg-good-wash px-1 font-semibold text-good" : deal.verdict === "good" ? "text-good" : "text-alert";
-                      const title = p?.nightly_cents ? [deal?.summary ?? p.deal?.summary, p.nightly_with_taxes_cents ? `${money(p.nightly_with_taxes_cents)}/night with taxes and fees` : null].filter(Boolean).join(" · ") : undefined;
+                      const note = priceNote(p);
+                      const showing = why?.hotel === h.key && why.date === d;
                       return (
-                        <td key={d} className="num py-1.5 pr-2 text-right" title={title || undefined}>
-                          {p?.nightly_cents ? <span className={tone}>{money(p.nightly_cents)}</span> : <span className="text-faint">—</span>}
-                          {deal && <span className="sr-only"> ({deal.verdict})</span>}
+                        <td key={d} className="num py-1.5 pr-2 text-right" title={note || undefined}>
+                          {!p?.nightly_cents ? (
+                            <span className="text-faint">—</span>
+                          ) : note ? (
+                            <button
+                              type="button"
+                              className={`cursor-pointer hover:underline max-sm:min-h-11 max-sm:min-w-11 max-sm:text-right ${showing ? "underline" : ""}`}
+                              aria-expanded={showing}
+                              aria-controls={whyId}
+                              onClick={() => setWhy(showing ? null : { hotel: h.key, date: d })}
+                            >
+                              <span className={tone}>{money(p.nightly_cents)}</span>
+                              {deal && <span className="sr-only"> ({deal.verdict})</span>}
+                            </button>
+                          ) : (
+                            <span className={tone}>{money(p.nightly_cents)}</span>
+                          )}
                         </td>
                       );
                     })}
                   </tr>,
+                  why?.hotel === h.key && priceNote(h.prices[why.date]) ? (
+                    <tr key={`${h.key}-why`} id={whyId}>
+                      <td colSpan={stay.check_ins.length + 1} className="bg-accent-wash/40 px-3 py-2">
+                        <WhyNote>
+                          Check in {day(why.date)}: {priceNote(h.prices[why.date])}
+                        </WhyNote>
+                      </td>
+                    </tr>
+                  ) : null,
                   open === h.key ? (
                     <tr key={`${h.key}-details`} id={`hotel-${h.key}`}>
                       <td colSpan={stay.check_ins.length + 1} className="bg-accent-wash/40 px-3 py-2.5">
@@ -684,7 +749,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                     : "Prices are tracked here; no alerts."}
                 </span>
               )}
-              Per night before taxes, by check-in day. <span className="text-good">Green</span> is under the hotel's usual price (<span className="rounded bg-good-wash px-1 text-good">highlighted</span>: a great deal), <span className="text-alert">red</span> is high; hover a price, or open Details, for why. ★ shortlisted hotels set the whole-trip price; any hotel meeting the stay's filters can raise a deal alert.
+              Per night before taxes, by check-in day. <span className="text-good">Green</span> is under the hotel's usual price (<span className="rounded bg-good-wash px-1 text-good">highlighted</span>: a great deal), <span className="text-alert">red</span> is high; tap a price, or open Details, for why. ★ shortlisted hotels set the whole-trip price; any hotel meeting the stay's filters can raise a deal alert.
             </span>
             {stay.hotels.length > shown.length || all ? (
               <button type="button" className="btn" onClick={() => setAll((a) => !a)}>

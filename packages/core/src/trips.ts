@@ -108,6 +108,12 @@ export interface TripSpec {
   intervals?: { flights?: number; stays?: number };
 }
 
+/** Why nothing is priced after a leg, ready to show: without a trailing source tag like "(Sam, 2030-01-05)". */
+export function gapNote(spec: TripSpec, legId: string): string | undefined {
+  const note = spec.gap_notes?.[legId]?.replace(/\s*\((?:[^(),]{1,40},\s*)?\d{4}-\d{2}-\d{2}\)/g, "").trim();
+  return note || undefined;
+}
+
 export type TripStatus = "planning" | "booked" | "done" | "archived";
 
 export interface Trip {

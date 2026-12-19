@@ -37,6 +37,10 @@ describe("whole-trip ranking", () => {
     expect(result.notes).toContain("Nights between the “To the wedding” and “Home” flights aren't priced.");
     const noted = rankTrip({ ...trip.spec, gap_notes: { mid: "staying with family" } }, await loadRankInputs(deps.db, trip));
     expect(noted.notes).toContain("No lodging between the “To the wedding” and “Home” flights: staying with family.");
+    // A source tag on the note stays in the spec, not on screen.
+    const tagged = rankTrip({ ...trip.spec, gap_notes: { mid: "staying with family (Sam, 2030-01-05)" } }, await loadRankInputs(deps.db, trip));
+    expect(tagged.notes).toContain("No lodging between the “To the wedding” and “Home” flights: staying with family.");
+    expect(tagged.options[0]!.places[1]!.note).toBe("staying with family");
     expect(best.breakdown).toEqual({
       fares: (500 + 200 + 400) * 100,
       bags: 2 * 2500, // one LC flight, two travelers

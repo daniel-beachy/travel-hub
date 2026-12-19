@@ -179,22 +179,28 @@ label.field input:focus-visible {
     white-space: nowrap;
     cursor: pointer;
   }
-  /* Phones: controls at least 40px tall, and small inline links get a larger hit area without moving the layout. */
-  @media (pointer: coarse) {
+  /* Phones: controls at least 44px tall, and small inline links get a 44px hit area without moving the layout. */
+  @media (pointer: coarse), (max-width: 39.99rem) {
     .btn,
     .field {
-      min-height: 40px;
+      min-height: 44px;
     }
     .btn {
       padding: 8px 12px;
     }
     .tap {
       position: relative;
+      /* Above a table right after it and its sticky column (z-10), which would cover part of the hit area. */
+      z-index: 11;
     }
     .tap::after {
       content: "";
       position: absolute;
-      inset: -12px -6px;
+      top: 50%;
+      left: 50%;
+      width: max(44px, 100% + 12px);
+      height: max(44px, 100%);
+      transform: translate(-50%, -50%);
     }
   }
   .btn:hover:not(:disabled) {

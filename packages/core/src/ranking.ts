@@ -5,7 +5,7 @@ import { NAMESPACE } from "./deps.ts";
 import { hotelProfiles, ruledOut } from "./hotels.ts";
 import { type FlightDetail, type FlightOption, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
-import { type LegSpec, legLayoverLimit, type Meals, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
+import { gapNote, type LegSpec, legLayoverLimit, type Meals, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
 
 /** The cheapest current fare for one leg's route on one day. */
 export interface LegFare {
@@ -231,7 +231,7 @@ function placesFor(spec: TripSpec, legs: RankedLeg[], stays: RankedStay[]): Plac
     if (nights <= 0) continue;
     const stay = stays.find((s) => s.after_leg === a.leg_id);
     if (stay) places.push({ after_leg: a.leg_id, label: stay.label, nights, paid: true });
-    else places.push({ after_leg: a.leg_id, label: spec.gap_places?.[a.leg_id] ?? a.to, nights, paid: false, note: spec.gap_notes?.[a.leg_id] });
+    else places.push({ after_leg: a.leg_id, label: spec.gap_places?.[a.leg_id] ?? a.to, nights, paid: false, note: gapNote(spec, a.leg_id) });
   }
   return places;
 }
@@ -398,7 +398,7 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
     const a = legs[i]!;
     const b = legs[i + 1]!;
     if (!stayAfter.has(a.id) && b.dates.to > a.dates.from) {
-      const why = spec.gap_notes?.[a.id];
+      const why = gapNote(spec, a.id);
       notes.push(why ? `No lodging between the “${a.label}” and “${b.label}” flights: ${why}.` : `Nights between the “${a.label}” and “${b.label}” flights aren't priced.`);
     }
   }

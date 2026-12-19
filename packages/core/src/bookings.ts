@@ -1,6 +1,6 @@
 import { first, InvalidInput, NotFound, type SqlDriver } from "@travel-hub/watch";
 import { addDays, dateSpan, daysBetween, isDate, shortDate } from "./dates.ts";
-import { MEALS, type Meals, type Trip } from "./trips.ts";
+import { gapNote, MEALS, type Meals, type Trip } from "./trips.ts";
 
 /**
  * What the owners booked for a trip: flights, the stay, a car, a course. One row
@@ -416,7 +416,7 @@ export function tripPlan(trip: Trip, all: Booking[], today: string): TripPlan {
       let gap: string | null = null;
       for (let i = 0; i + 1 < spec.legs.length; i++) {
         const leg = spec.legs[i]!;
-        const why = spec.gap_notes?.[leg.id];
+        const why = gapNote(spec, leg.id);
         if (!why || stayAfter(leg.id)) continue;
         const a = byLeg.get(leg.id);
         const b = byLeg.get(spec.legs[i + 1]!.id);
