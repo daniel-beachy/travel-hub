@@ -39,6 +39,8 @@ export interface WatchHealth {
 
 /** A drop to this share of the usual count or below is flagged. */
 export const DROP_WARN = 0.6;
+/** Watches that track text, not prices: a check without prices is normal for them. */
+const UNPRICED_KINDS = new Set(["page"]);
 const HISTORY = 20;
 
 function median(xs: number[]): number | null {
@@ -82,7 +84,7 @@ export function judgeWatch(w: Watch, history: CheckPoint[], now: Date): WatchHea
     if (last) {
       if (last.results === 0) raise("bad", "The last check returned no results at all");
       else if (usual && last.results <= usual * DROP_WARN) raise("warn", `Fewer results than usual: ${last.results} against about ${usual}`);
-      if (last.results > 0 && last.priced === 0) raise("bad", "The last check returned results but no prices");
+      if (last.results > 0 && last.priced === 0 && !UNPRICED_KINDS.has(w.kind)) raise("bad", "The last check returned results but no prices");
       else if (usualPriced && last.priced <= usualPriced * DROP_WARN) raise("warn", `Fewer prices than usual: ${last.priced} against about ${usualPriced}`);
     }
   }
@@ -120,7 +122,7 @@ export async function resultDropAlerts(db: SqlDriver, watches: Watch[], now: Dat
     const [a, b] = ok.slice(-2);
     const usual = median(ok.slice(0, -2).map((c) => c.results));
     if (!usual || !a || !b) continue;
-    const low = (c: CheckPoint) => c.results === 0 || c.results <= usual * DROP_WARN || (c.results > 0 && c.priced === 0);
+    const low = (c: CheckPoint) => c.results === 0 || c.results <= usual * DROP_WARN || (c.results > 0 && c.priced === 0 && !UNPRICED_KINDS.has(w.kind));
     if (!low(a) || !low(b)) continue;
     const since = new Date(now.getTime() - 86400_000).toISOString();
     const recent = await first(db, "SELECT id FROM alerts WHERE watch_id = ? AND kind = 'results_drop' AND created_at >= ?", [w.id, since]);

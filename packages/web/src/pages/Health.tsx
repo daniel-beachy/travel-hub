@@ -43,7 +43,7 @@ export function Health() {
   const problems = summary.bad + summary.warn;
   return (
     <>
-      <PageHeader title="Health" sub="Every flight and hotel watch and the team's runs: failures, late checks, and sudden drops in how many results come back." />
+      <PageHeader title="Health" sub="Every watch and the team's runs: failures, late checks, and sudden drops in how many results come back." />
       <div className="grid gap-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {(["ok", "warn", "bad", "paused"] as const).map((k) => (

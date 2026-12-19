@@ -1184,7 +1184,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   {
     name: "hub_health",
     description:
-      "Health of every flight and hotel watch (failures, late checks, checks returning far fewer results or prices than usual) and of the agent runs (late, failed or stuck). Each watch has a level (ok, warn, bad, paused), plain reasons, and its last 20 checks' result counts.",
+      "Health of every watch (failures, late checks, checks returning far fewer results or prices than usual) and of the agent runs (late, failed or stuck). Each watch has a level (ok, warn, bad, paused), plain reasons, and its last 20 checks' result counts.",
     inputSchema: { type: "object", properties: { problems_only: { type: "boolean" } } },
     readOnly: true,
     async run({ deps }, args) {

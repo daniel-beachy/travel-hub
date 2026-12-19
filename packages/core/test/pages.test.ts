@@ -1,4 +1,4 @@
-import { listAlerts, listWatches } from "@travel-hub/watch";
+import { checkHistory, judgeWatch, listAlerts, listWatches } from "@travel-hub/watch";
 import { describe, expect, it } from "vitest";
 import { checkAndNotify, type McpContext, pageText, saveTrip, searchesPerCheck, TOOLS, trackedLines } from "../src/index.ts";
 import { setup, spec } from "./fixtures.ts";
@@ -27,7 +27,10 @@ describe("page watches", () => {
     expect(title).toBe("Reef Divers & Co");
     expect(trackedLines(lines)).toEqual(["Open Water $495"]);
     expect(trackedLines(lines, ["closed"])).toEqual(["Open Water $495", "Closed Sundays"]);
-    expect(trackedLines(["2,400 MXN each", "USD 50", "room 12", "€30", "€30"])).toEqual(["2,400 MXN each", "USD 50", "€30"]);
+    expect(trackedLines(["2,400 MXN each", "USD 50", "room 12", "€30", "€30"])).toEqual(["2,400 MXN each", "USD 50", "room 12 · €30"]);
+    // Empty carts are skipped, a bare price keeps its label, and long lines end on a word.
+    expect(trackedLines(["0 item(s) - $0.00", "$0.00", "SSI course", "$540 USD", "$630 USD", "$10 off"])).toEqual(["SSI course · $540 USD", "SSI course · $630 USD", "$10 off"]);
+    expect(trackedLines([`$5 ${"word ".repeat(100)}`])[0]).toMatch(/ word…$/);
   });
 
   it("alerts once per change, on record but not pushed, and ignores the rest of the page", async () => {
@@ -42,7 +45,13 @@ describe("page watches", () => {
     };
     await check(page("$495"));
     await check(page("$495", "<p>hello</p>"));
+    await check(page("$495"));
+    await check(page("$495"));
     expect(await t.changes()).toHaveLength(0);
+    // No prices in a page watch's checks is normal, not a broken source.
+    const watch = (await listWatches(t.deps.db)).find((w) => w.id === id)!;
+    expect(judgeWatch(watch, await checkHistory(t.deps.db, id), t.deps.now()).level).toBe("ok");
+    expect((await listAlerts(t.deps.db)).filter((a) => a.kind === "results_drop")).toEqual([]);
     const run = await check(page("$545"));
     expect(run.page_alerts).toHaveLength(1);
     const [a] = await t.changes();

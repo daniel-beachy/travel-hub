@@ -20,7 +20,7 @@ export interface PageDetail {
 
 export const PAGE_INTERVAL_MINUTES = 1440;
 const MAX_LINES = 120;
-const MAX_LINE = 240;
+const MAX_LINE = 400;
 /** Versions a page's lines are compared with, so one that alternates (rotating offers) alerts once, not daily. */
 const REMEMBER = 10;
 export const PAGE_QUIET_REASON = "page changes are for the team to judge";
@@ -49,11 +49,29 @@ export function pageText(html: string): { title: string | null; lines: string[] 
 
 const MONEY = /(?:[$€£]\s?\d|\b(?:USD|MXN|EUR|GBP|CAD)\s?\$?\s?\d|\d[\d.,]*\s?(?:USD|MXN|EUR|GBP|CAD|dollars|pesos)\b)/i;
 
+const CURRENCY = "USD|MXN|EUR|GBP|CAD";
+const AMOUNTS = new RegExp(`(?:[$€£]|\\b(?:${CURRENCY}))\\s?\\$?\\s?[\\d.,]+|[\\d.,]+\\s?(?:${CURRENCY}|dollars|pesos)\\b`, "gi");
+const BARE_PRICE = new RegExp(`^(?:from\\s)?(?:[$€£]|${CURRENCY}|[\\d.,\\s])+$`, "i");
+
 /** The lines worth watching, each once, in page order. */
 export function trackedLines(lines: string[], words: string[] = []): string[] {
   const want = words.map((w) => w.toLowerCase());
-  const keep = lines.filter((l) => MONEY.test(l) || want.some((w) => l.toLowerCase().includes(w)));
-  return [...new Set(keep.map((l) => l.slice(0, MAX_LINE)))].slice(0, MAX_LINES);
+  const keep = lines.flatMap((l, i) => {
+    if (want.some((w) => l.toLowerCase().includes(w))) return [clip(l)];
+    // A line whose only amounts are zero is an empty cart, not a price.
+    if (!MONEY.test(l) || !/[1-9]/.test((l.match(AMOUNTS) ?? []).join(""))) return [];
+    // Prices on lines of their own say nothing without the line above them.
+    let j = i - 1;
+    while (j >= 0 && BARE_PRICE.test(lines[j]!)) j--;
+    const above = lines[j];
+    return [clip(BARE_PRICE.test(l) && above && !MONEY.test(above) && above.length <= 80 ? `${above} · ${l}` : l)];
+  });
+  return [...new Set(keep)].slice(0, MAX_LINES);
+}
+
+/** Cut a very long line at a word. */
+function clip(l: string): string {
+  return l.length <= MAX_LINE ? l : `${l.slice(0, MAX_LINE).replace(/\s+\S*$/, "")}…`;
 }
 
 export function pageProvider(deps: Pick<Deps, "fetchPage">): Provider {
