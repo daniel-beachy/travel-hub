@@ -1,6 +1,7 @@
 import { first, InvalidInput, NotFound, retireWatches, type SqlDriver, upsertWatch, type Watch } from "@travel-hub/watch";
 import { addDays, dateRange, daysBetween, isDate } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
+import { keepPageWatches } from "./pages.ts";
 import { DEFAULT_MAX_LAYOVER_HOURS, type FlightWatchParams, type LegTimes, type MaxStops } from "./providers/flights.ts";
 import type { StayWatchParams } from "./providers/stays.ts";
 
@@ -410,7 +411,7 @@ export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date): Pro
     db,
     NAMESPACE,
     tripOwner(trip.id),
-    watches.map((w) => w.owner_ref!),
+    [...watches.map((w) => w.owner_ref!), ...(await keepPageWatches(db, trip, now))],
     now,
   );
   return watches;

@@ -40,7 +40,7 @@ All free. Each provider sits behind one interface so a broken one can be swapped
 | Stays | [`stays`](https://pypi.org/project/stays/): Google Hotels' own, unofficial API | `display_price` is Google's nightly price, usually before taxes and fees. Returns hotels, resorts and vacation rentals. 25 results at most per search. |
 | Fallback (M2) | SerpApi free plan (250 searches a month) | Only if `fli` or `stays` breaks. The owner creates the account; the key goes in the Keychain. |
 | Airbnb (M2) | `pyairbnb`, unofficial | Saved listings only. |
-| Offers (M2) | Recorded through MCP by Claude; page-change watch on the offer's page | Dive courses, fun dives, tours. |
+| Offers | Recorded through MCP by Claude; page-change watch on the offer's page (`watch_page`, 2026-12-18) | Dive courses, fun dives, tours. |
 
 **Google's own signals (2026-12-12).** `py/th_py.py` runs `fli flights` and `stays search` exactly like their CLIs, but keeps what the libraries read from Google and then drop: Google Flights' typical price range, usual price and price history for the route and season (`price_insights`), and each hotel's "N% less than usual" badge (`deal_pct`, which `stays` declares but never parses), its nightly price with taxes and fees, and its Maps id. If anything in it fails it prints the library's own output unchanged.
 
@@ -120,6 +120,7 @@ Over stdio (`th mcp`), registered once with `claude mcp add --scope user`. Resul
 - **Watching for Claude:** `changes_since` (everything the watches recorded since a time: new lows, moves, new and gone prices, top deals, alerts, with hotel cards), also `th changes --since`; `send_push`, also `th notify send`.
 - **Alerts:** `list_alerts` (with `pushed` and `push_skipped`), `dismiss_alert`, `notify_test`.
 - **The agency (2026-12-15):** `agency_context` (everything a run needs in one call), `start_run` and `finish_run` (with the weekly-limit percent at each end), `save_finding`, `update_finding`, `ask_question`, `answer_question`, `handle_note`, `set_pick`, `hub_health`.
+- **Pages (2026-12-18):** `watch_page` (watch a page's prices or chosen words; changes raise `page_change`, recorded but not pushed).
 - **Bookings and feedback (2026-12-17):** `save_booking` (record, change or cancel a booking), `trip_plan` (bookings by day, the fit check, deadlines), `save_hotel_feedback` (an owner's verdict on a hotel); `set_hotel_info` also takes `refundable_pct` and `refundable_note`, and `trip_overview` shows what's booked, the fit check and each hotel's verdicts.
 
 ## Dashboard
@@ -142,8 +143,8 @@ Each ends at a checkpoint where the owner uses it.
 2. **M2: more sources.** SerpApi fallback, Airbnb listings, offers recorded through MCP with page-change watches, a weekly summary push, another quality pass.
 3. **Agency A (2026-12-15): the office.** Tiers, the health page and `results_drop` alerts, the agency tables and MCP tools, the agency desk, the trip page's Plan & research and Team tabs; quality pass.
 4. **Agency B: the team.** Role instructions in the owner's notes (folding in the daily deal watch), the scheduled lead, weekly review and debrief tasks (registered with Mac Hub), the interview and debrief recipes, the brief and journal templates, the style profile, the usage budget.
-5. **Agency C (2026-12-17):** bookings with booked parts fixed in the ranking, like-for-like alerts against a booked stay, refundable vs lowest price, the owners' hotel feedback, the plan and fit check (below). **Agency D:** the private offline trip guide.
-6. **Later, each approved separately:** activities and schedules (free time, transport), an offline trip guide, open-ended discovery (a rough month but no destination yet), cruises, a public demo on synthetic data, and moving the watch core into a shared package for a retail price tracker.
+5. **Agency C (2026-12-17):** bookings with booked parts fixed in the ranking, like-for-like alerts against a booked stay, refundable vs lowest price, the owners' hotel feedback, the plan and fit check (below). **Agency D (2026-12-18):** the private offline trip guide (below).
+6. **Later, each approved separately:** activities and schedules (free time, transport), open-ended discovery (a rough month but no destination yet), cruises, a public demo on synthetic data, and moving the watch core into a shared package for a retail price tracker.
 
 ## The agency
 
@@ -165,6 +166,18 @@ Started 2026-12-17, when the first hotel was booked.
 - **Refundable vs. lowest.** Google's lowest rate is usually non-refundable. Research records per hotel how much more its free-cancellation rate costs (`refundable_pct`, with a note), and a stay marked `refundable: true` prices each hotel with that premium where known and says where it isn't.
 - **The owners' feedback** lives on the hotel's profile, apart from Claude's pros and cons, kept across trips: per person a verdict (love, like, maybe, no) and a note, from the dashboard's hotel details or saved by Claude (`save_hotel_feedback`, e.g. from a presentation's votes). A "no" from either rules the hotel out of rankings, tiers, deal alerts and `beats_booking`; "love" shows as a mark.
 - **The plan and fit check** (MCP `trip_plan`, the trip page's Bookings tab): the bookings by day, each night's lodging, and checks: legs and stays not booked yet (with the date the bookings imply), a flight landing after check-in day or leaving before check-out (paid nights lost), nights with nowhere to stay (unless the spec says why), overlapping stays, connections between different airports with nothing between them, timed bookings that overlap, and free-cancellation deadlines coming up.
+
+## Agency D: the offline trip guide
+
+One HTML file per trip for the owner's phone, made from the bookings, the day plan, the airport transfers and the trip folder's `guide.md`. It holds confirmation numbers, so it is never published.
+
+- **Plain on purpose:** no scripts and nothing loaded from outside, because phone file previews may run neither. Sections fold with `<details>`; phone numbers are call links.
+- **`guide.md`:** `## YYYY-MM-DD · Title` sections join that day; other `##` sections become reference pages. Raw HTML shows as text.
+- **Where it goes:** `th guide <trip>` writes it to the private data folder, and the Bookings tab opens it. `th guide sync on` keeps booked trips' guides in a synced folder (iCloud Drive by default), refreshed by the scheduled check. It's off until the owner turns it on.
+
+## Leg time limits
+
+A leg's `depart_after` and `arrive_by` (per airport, local "HH:MM") leave out flights that can't be reached from the stay. Like the layover limit, they apply in the watch and again when older checks are ranked.
 
 ## When the plan is wrong
 

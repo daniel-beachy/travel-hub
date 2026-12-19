@@ -9,6 +9,7 @@ const KIND: Record<string, string> = {
   new_low: "New low",
   below_target: "Under target",
   deal: "Deal",
+  page_change: "Page changed",
   agent_push: "From Claude",
   watch_error: "Check failing",
   summary: "Summary",

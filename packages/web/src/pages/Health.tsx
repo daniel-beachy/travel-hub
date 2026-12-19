@@ -73,8 +73,8 @@ export function Health() {
                       </Link>
                     </div>
                     <div className="mt-0.5 pl-4 text-[12.5px] text-muted">
-                      {w.watch.kind === "flight" ? "Flights" : "Hotels"} · checked {ago(w.watch.last_checked_at)} · every {Math.round(w.watch.interval_minutes / 60)} hours
-                      {w.results !== null && (
+                      {w.watch.kind === "flight" ? "Flights" : w.watch.kind === "page" ? "Web page" : "Hotels"} · checked {ago(w.watch.last_checked_at)} · every {Math.round(w.watch.interval_minutes / 60)} hours
+                      {w.results !== null && w.watch.kind !== "page" && (
                         <>
                           {" · "}
                           <span className="num">{w.results}</span> results{w.usual_results !== null ? ` (usually ${w.usual_results})` : ""}, <span className="num">{w.priced}</span> priced

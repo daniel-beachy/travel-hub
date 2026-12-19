@@ -15,6 +15,7 @@ export * from "./mcp/server.ts";
 export * from "./mcp/tools.ts";
 export * from "./notebook.ts";
 export * from "./overview.ts";
+export * from "./pages.ts";
 export * from "./present.ts";
 export * from "./providers/flights.ts";
 export * from "./providers/stays.ts";

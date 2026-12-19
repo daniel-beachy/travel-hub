@@ -1,5 +1,6 @@
 import { ALL_MIGRATIONS, type Deps } from "@travel-hub/core";
 import { migrate } from "@travel-hub/watch";
+import { fetchPage } from "./fetchPage.ts";
 import { createKeychainStore } from "./keychain.ts";
 import { acquireCheckLock } from "./lock.ts";
 import { openNodeDatabase } from "./nodeDriver.ts";
@@ -32,6 +33,7 @@ export async function openContext(opts: { log?: (line: string) => void } = {}): 
     notifier,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     log: opts.log,
+    fetchPage,
     lock: () => acquireCheckLock(paths.lock),
   };
   const trips = tripsRoot(paths.root);

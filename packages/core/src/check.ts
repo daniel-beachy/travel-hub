@@ -2,12 +2,13 @@ import { type Alert, getWatch, InvalidInput, type ProviderRegistry, type RunResu
 import { bookingAlerts } from "./bookingAlerts.ts";
 import { afterChecks } from "./dealAlerts.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
+import { pageAlerts, pageProvider } from "./pages.ts";
 import { flightProvider } from "./providers/flights.ts";
 import { stayProvider } from "./providers/stays.ts";
 import { tripsTouched, updateTripBest } from "./tripAlerts.ts";
 
 export function providers(deps: Deps): ProviderRegistry {
-  return { flight: flightProvider(deps), stay: stayProvider(deps) };
+  return { flight: flightProvider(deps), stay: stayProvider(deps), page: pageProvider(deps) };
 }
 
 export interface CheckRun extends RunResult {
@@ -16,6 +17,8 @@ export interface CheckRun extends RunResult {
   deal_alerts: Alert[];
   /** Hotels that beat a booked stay like for like (`beats_booking`). */
   booking_alerts: Alert[];
+  /** Watched pages whose prices or watched words changed (`page_change`; recorded, not pushed). */
+  page_alerts: Alert[];
   /** Watches whose last two checks came back with far fewer results than usual. */
   health_alerts: Alert[];
   push: { sent: number; error?: string };
@@ -50,7 +53,9 @@ async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Pro
   ))
     for (const w of result.touched.filter((x) => x.kind === "stay" && x.owner_ref?.startsWith(`trip:${trip.id}/`)))
       booking_alerts.push(...(await bookingAlerts(deps.db, trip, (await getWatch(deps.db, w.id))!, [...result.alerts, ...deal_alerts], deps.now())));
+  const page_alerts: Alert[] = [];
+  for (const w of result.touched) page_alerts.push(...(await pageAlerts(deps.db, w, deps.now())));
   const health_alerts = await resultDropAlerts(deps.db, result.touched, deps.now());
   const push = await sendPendingAlerts(deps.db, deps.notifier, deps.now());
-  return { ...result, trip_alerts, deal_alerts, booking_alerts, health_alerts, push };
+  return { ...result, trip_alerts, deal_alerts, booking_alerts, page_alerts, health_alerts, push };
 }

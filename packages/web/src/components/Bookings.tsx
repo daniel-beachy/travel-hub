@@ -75,7 +75,7 @@ export function BookingsTab({ plan, slug }: { plan: TripPlan; slug: string }) {
         <Card title="Offline guide">
           <p className="px-4 pt-3 pb-1 text-[13px] text-muted">One private page with every booking, the days and the trip's notes. It opens on a phone with no signal.</p>
           <p className="px-4 pb-3 text-[13px]">
-            <a className="tap inline-flex items-center gap-1 text-accent hover:underline" href={`/api/trips/${encodeURIComponent(slug)}/guide`} target="_blank" rel="noreferrer">
+            <a className="btn inline-flex items-center gap-1" href={`/api/trips/${encodeURIComponent(slug)}/guide`} target="_blank" rel="noreferrer">
               Open the guide <ExternalIcon />
             </a>
           </p>

@@ -4,7 +4,7 @@ import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell
 import { ago, money } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
 
-const KIND: Record<string, string> = { flight: "Flights", stay: "Stays" };
+const KIND: Record<string, string> = { flight: "Flights", stay: "Stays", page: "Web page" };
 
 function every(minutes: number): string {
   return minutes % 60 === 0 ? `every ${minutes / 60} h` : `every ${minutes} min`;
@@ -28,10 +28,10 @@ export function Watches() {
                   <div className="min-w-0 flex-1">
                     <div className="line-clamp-2 text-[13.5px] font-medium">{w.label}</div>
                     <div className="text-[12px] text-muted">
-                      {KIND[w.kind] ?? w.kind} · {w.series_count} prices tracked · {every(w.interval_minutes)} · checked {ago(w.last_checked_at)}
+                      {KIND[w.kind] ?? w.kind} · {w.kind === "page" ? "price changes tracked" : `${w.series_count} prices tracked`} · {every(w.interval_minutes)} · checked {ago(w.last_checked_at)}
                       {!w.active && <span className="chip ml-2">paused</span>}
                     </div>
-                    {w.cheapest?.label && (
+                    {w.kind !== "page" && w.cheapest?.label && (
                       <div className="mt-0.5 line-clamp-2 text-[12px] text-muted">
                         {w.kind === "stay" ? "Cheapest stay of every hotel seen: " : "Cheapest: "}
                         {w.cheapest.label}
@@ -39,7 +39,7 @@ export function Watches() {
                     )}
                     {w.last_error && <div className="line-clamp-2 text-[12px] text-alert">Last check failed: {w.last_error}</div>}
                   </div>
-                  <div className="shrink-0 text-right">
+                  <div className={w.kind === "page" ? "hidden" : "shrink-0 text-right"}>
                     <div className="num text-[15px] font-semibold">{money(w.cheapest?.price_cents)}</div>
                     <div className="text-[11.5px] text-muted">{w.target_cents ? `target ${money(w.target_cents)}` : w.kind === "stay" ? "whole stay" : "for all travelers"}</div>
                   </div>

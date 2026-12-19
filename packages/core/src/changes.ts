@@ -110,7 +110,8 @@ async function tripChanges(db: SqlDriver, trip: Trip, since: string, opts: Chang
   const minMove = opts.min_move_pct ?? 5;
   const limit = opts.limit ?? 10;
   const hotelsMode = opts.hotels ?? "all";
-  const watches = await listWatches(db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) });
+  // Page watches have no prices to compare; what changed on them is in the alerts.
+  const watches = (await listWatches(db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) })).filter((w) => w.kind !== "page");
   const items: Item[] = [];
   const cards = new Map<string, ChangeHotel>();
   let checks = 0;

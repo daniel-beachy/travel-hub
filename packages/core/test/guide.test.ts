@@ -46,6 +46,10 @@ describe("offline guide", () => {
     const html = await guide();
     expect(html).toContain("Beach &lt;Trip&gt;");
     for (const text of ["ABC123", "ZX-9", "1:05 PM", "Course day", "Sunday, March 3", "bus, 40 minutes", "☐ ", 'href="tel:+525550109600"', "Tonight: Nice Resort"]) expect(html).toContain(text);
+    // The confirmation is on its card and on the day it's needed, not at check-out; what's left to book comes first.
+    expect(html.match(/ZX-9/g)).toHaveLength(2);
+    expect(html).toContain("<li>Book: Home flight");
+    expect(html.indexOf('id="left"')).toBeLessThan(html.indexOf('id="days"'));
     // Only the booked flight's airport is explained.
     expect(html).not.toContain("BCX airport");
     // Links inside the page all land somewhere.

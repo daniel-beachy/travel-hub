@@ -120,11 +120,14 @@ ${b.confirmation ? `<p class="conf"><span>Confirmation</span><strong>${esc(b.con
 </article>`;
 }
 
-function dayBlock(date: string, plan: PlanDay | undefined, note: { title: string; text: string } | undefined): string {
+function dayBlock(date: string, plan: PlanDay | undefined, note: { title: string; text: string } | undefined, bookings: Map<number, Booking>): string {
   const items = (plan?.items ?? [])
     .map((it) => {
+      const b = it.booking_id === null ? undefined : bookings.get(it.booking_id);
+      // The number is asked for at the start (the desk, the gate), not on the way out.
+      const conf = b?.confirmation && b.starts.slice(0, 10) === date && (it.time === null || it.time === b.starts.slice(11, 16)) ? `<p>Confirmation <strong>${esc(b.confirmation)}</strong></p>` : "";
       const text = it.booking_id === null ? esc(it.text) : `<a href="#b${it.booking_id}">${esc(it.text)}</a>`;
-      return `<li${it.booked ? "" : ' class="open"'}><span class="time">${it.time ? clock(it.time) : "Any time"}</span><div>${text}${it.booked ? "" : " <em>not booked yet</em>"}${it.detail ? `<p>${esc(it.detail)}</p>` : ""}</div></li>`;
+      return `<li${it.booked ? "" : ' class="open"'}><span class="time">${it.time ? clock(it.time) : "Any time"}</span><div>${text}${it.booked ? "" : " <em>not booked yet</em>"}${it.detail && it.booked ? `<p>${esc(it.detail)}</p>` : ""}${conf}</div></li>`;
     })
     .join("");
   return `<details class="day" id="d${date}" open>
@@ -175,7 +178,7 @@ dl div:first-child{border-top:0}
 dt{color:var(--muted);font-size:.85rem}
 dd{margin:0}
 .items a{display:inline-block;padding:.15rem 0}
-dd a{display:inline-block;padding:.5rem 0}
+a[href^="tel:"]{padding:.8rem 0}
 summary{cursor:pointer;min-height:44px;padding:.75rem 1rem;font-weight:600;list-style-position:inside}
 summary small{display:block;color:var(--muted);font-weight:400;font-size:.95rem}
 .day>:not(summary),.more>:not(summary){margin-left:1rem;margin-right:1rem}
@@ -187,7 +190,6 @@ summary small{display:block;color:var(--muted);font-weight:400;font-size:.95rem}
 .time{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.95rem;padding-top:.1rem}
 .md ul,.md ol{padding-left:1.2rem;margin:.4rem 0}
 .md li{margin:.25rem 0}
-.md a[href^="tel:"]{display:inline-block;padding:.6rem 0}
 .md>:first-child{margin-top:0}
 .md h3,.md h4{margin:1rem 0 .25rem;font-size:1rem}
 .scroll{overflow-x:auto}
@@ -195,6 +197,8 @@ table{border-collapse:collapse;font-size:.95rem}
 th,td{text-align:left;vertical-align:top;padding:.45rem .9rem .45rem 0;border-bottom:1px solid var(--line)}
 .left li{margin:.35rem 0}
 footer{font-size:.9rem;padding:1.5rem 0 3rem}
+@media(max-width:350px){nav a{font-size:.85rem;padding:.8rem .35rem}}
+.items strong{font-family:ui-monospace,Menlo,monospace;color:var(--ink);-webkit-user-select:all;user-select:all}
 @media print{nav{display:none}.card,.day{break-inside:avoid}}
 `;
 
@@ -208,15 +212,16 @@ export function buildGuide({ trip, plan, markdown, made, timeZone }: GuideInput)
   const last = dates.at(-1) ?? legs.at(-1)!.dates.to;
   const left = plan.checks.filter((c) => c.level !== "info");
   const how = transfers(trip, plan);
+  const byId = new Map(plan.bookings.map((b) => [b.id, b]));
   const sections = [
     ...(how.length ? [{ id: "around", title: "Airport transfers", html: how.map((h) => `<h3>${esc(h.title)}</h3><p>${withCalls(h.text)}</p>`).join("") }] : []),
     ...notes.sections.map((s, i) => ({ id: `s${i + 1}`, title: s.title, html: render(s.text) })),
   ];
   const nav = [
+    left.length ? `<a href="#left">To do</a>` : "",
     dates.length ? `<a href="#days">Days</a>` : "",
     plan.bookings.length ? `<a href="#bookings">Bookings</a>` : "",
     sections.length ? `<a href="#more">Good to know</a>` : "",
-    left.length ? `<a href="#left">To sort out</a>` : "",
   ].join("");
   const stamp = new Date(made).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone });
   return `<!DOCTYPE html>
@@ -237,10 +242,10 @@ ${notes.intro ? `<div class="md">${render(notes.intro)}</div>` : ""}
 </header>
 ${nav ? `<nav aria-label="Sections"><div>${nav}</div></nav>` : ""}
 <main>
-${dates.length ? `<section id="days"><h2>Day by day</h2>${dates.map((d) => dayBlock(d, planned.get(d), notes.days.get(d))).join("\n")}</section>` : ""}
+${left.length ? `<section id="left"><h2>Still to do</h2><ul class="left">${left.map((c) => `<li>${c.level === "todo" ? "Book: " : ""}${esc(c.text)}</li>`).join("")}</ul></section>` : ""}
+${dates.length ? `<section id="days"><h2>Day by day</h2>${dates.map((d) => dayBlock(d, planned.get(d), notes.days.get(d), byId)).join("\n")}</section>` : ""}
 ${plan.bookings.length ? `<section id="bookings"><h2>Bookings</h2>${plan.bookings.map(bookingCard).join("\n")}</section>` : ""}
 ${sections.length ? `<section id="more"><h2>Good to know</h2>${sections.map((s) => `<details class="more" id="${s.id}"><summary>${esc(s.title)}</summary><div class="md">${s.html}</div></details>`).join("\n")}</section>` : ""}
-${left.length ? `<section id="left"><h2>Still to sort out</h2><ul class="left">${left.map((c) => `<li>${esc(c.text)}</li>`).join("")}</ul></section>` : ""}
 <footer>${guideStamp(stamp)} Private: it has your confirmation numbers, so don't post it anywhere public.</footer>
 </main>
 </body>

@@ -9,6 +9,7 @@ import { tripGuide } from "../guide.ts";
 import { setHotelFeedback, type Verdict } from "../hotels.ts";
 import { assetType, notebookFile, tripFolder, tripNotebook } from "../notebook.ts";
 import { tripOverview } from "../overview.ts";
+import { pageState } from "../pages.ts";
 import type { RankOptions } from "../ranking.ts";
 import { getTrip, listTrips, tripOwner } from "../trips.ts";
 import { getWake } from "../wake.ts";
@@ -205,7 +206,7 @@ export function createApp(deps: AppDeps) {
     const w = await getWatch(deps.db, Number(c.req.param("id")));
     const shortlist = new Set((w.params.shortlist as string[] | undefined) ?? []);
     const series = (await listSeries(deps.db, w.id)).map(({ last_detail: _d, ...s }) => ({ ...s, shortlisted: w.kind === "stay" ? shortlist.has(s.series.split("|")[0]!) : undefined }));
-    return c.json({ watch: w, series });
+    return c.json({ watch: w, series, page: await pageState(deps.db, w.id) });
   });
 
   app.get("/watches/:id/history", async (c) => {

@@ -21,6 +21,7 @@ import { type Deps, NAMESPACE } from "../deps.ts";
 import { agencyContext, hubHealth } from "../desk.ts";
 import { getHotelProfile, type HotelProfilePatch, saysAllInclusive, setHotelFeedback, setHotelProfile, VERDICTS, type Verdict } from "../hotels.ts";
 import { type TripOverview, tripOverview } from "../overview.ts";
+import { savePageWatch } from "../pages.ts";
 import { brief, briefDeal, briefStay, hotelCard } from "../present.ts";
 import { DEFAULT_MAX_LAYOVER_HOURS, flightDates, layoverOk, type MaxStops, searchFlightsWithInsights } from "../providers/flights.ts";
 import { searchStays, stayDetails } from "../providers/stays.ts";
@@ -183,7 +184,7 @@ function rankOptions(args: Record<string, unknown>): RankOptions {
 function summarizeRun(run: CheckRun) {
   return {
     checked: run.outcomes,
-    new_alerts: [...run.alerts, ...run.trip_alerts, ...run.deal_alerts, ...run.booking_alerts].map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message })),
+    new_alerts: [...run.alerts, ...run.trip_alerts, ...run.deal_alerts, ...run.booking_alerts, ...run.page_alerts].map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message })),
     push: run.push,
   };
 }
@@ -938,6 +939,35 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
     },
   },
   {
+    name: "watch_page",
+    description:
+      "Watch a web page that has prices but no price feed (a dive shop, a tour, a course, a park's closures). Each check keeps the lines holding a price, plus any line with the given words, and a change raises a page_change alert: recorded for the team (list_alerts, changes_since), not pushed to the phone. " +
+      "Reads the page once now and returns the lines it will track: check they're the ones you want. Pages that draw their prices with scripts can't be watched. Saving the same name again changes that watch; pause_watch stops it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        trip: tripArg,
+        name: { type: "string", description: "What it watches, e.g. 'Reef Divers course price'" },
+        url: { type: "string" },
+        words: { type: "array", items: { type: "string" }, description: "Also track lines with these words, e.g. ['closed', 'deposit']" },
+        interval_hours: { type: "number", description: "Hours between checks, 6 to 168 (default 24)" },
+      },
+      required: ["trip", "name", "url"],
+    },
+    readOnly: false,
+    openWorld: true,
+    async run({ deps }, args) {
+      const trip = await getTrip(deps.db, str(args, "trip") ?? "");
+      const { watch, tracking } = await savePageWatch(deps, trip, {
+        name: str(args, "name") ?? "",
+        url: str(args, "url") ?? "",
+        words: Array.isArray(args.words) ? args.words.map(String) : undefined,
+        interval_hours: typeof args.interval_hours === "number" ? args.interval_hours : undefined,
+      });
+      return { watch: { id: watch.id, label: watch.label, every_hours: watch.interval_minutes / 60 }, tracking };
+    },
+  },
+  {
     name: "pause_watch",
     description: "Pause or resume a watch.",
     inputSchema: { type: "object", properties: { watch_id: { type: "integer" }, paused: { type: "boolean" } }, required: ["watch_id", "paused"] },
@@ -966,7 +996,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   {
     name: "list_alerts",
     description:
-      "Recent alerts, newest first: new_low, below_target (tripwires), deal (any hotel or fare far under its usual price), trip_best (cheaper whole trip), watch_error, agent_push (sent with send_push). pushed says whether it reached the phone; push_skipped says why not (e.g. the trip pushes only important alerts).",
+      "Recent alerts, newest first: new_low, below_target (tripwires), deal (any hotel or fare far under its usual price), trip_best (cheaper whole trip), page_change (a watched page's prices or words changed), watch_error, agent_push (sent with send_push). pushed says whether it reached the phone; push_skipped says why not (e.g. the trip pushes only important alerts).",
     inputSchema: { type: "object", properties: { include_dismissed: { type: "boolean" }, limit: { type: "integer" } } },
     readOnly: true,
     async run({ deps }, args) {

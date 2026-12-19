@@ -11,7 +11,7 @@ import { useGet } from "../lib/hooks.ts";
 export function WatchPage() {
   const { id = "" } = useParams();
   const client = useQueryClient();
-  const { data, error, isLoading } = useGet<{ watch: Watch; series: SeriesView[] }>(`/api/watches/${id}`);
+  const { data, error, isLoading } = useGet<{ watch: Watch; series: SeriesView[]; page: { title: string | null; lines: string[] } | null }>(`/api/watches/${id}`);
   const [selected, setSelected] = useState<string | null>(null);
   const [allHotels, setAllHotels] = useState(false);
   const [target, setTarget] = useState("");
@@ -59,6 +59,27 @@ export function WatchPage() {
       </PageHeader>
       {watch.last_error && <p className="mb-4 rounded-md border border-alert bg-alert-wash px-3 py-2 text-[13px]">Last check failed: {watch.last_error}</p>}
 
+      {watch.kind === "page" ? (
+        <Card title="What it tracks on the page">
+          <p className="px-4 pt-3 text-[13px] text-muted">
+            Lines with a price{(watch.params.words as string[] | undefined)?.length ? ` or the words ${(watch.params.words as string[]).join(", ")}` : ""}. When one changes, it shows under Alerts for the team to judge.{" "}
+            <a className="tap text-accent hover:underline" href={String(watch.params.url)} target="_blank" rel="noreferrer">
+              Open the page
+            </a>
+          </p>
+          {data.page ? (
+            <ul className="divide-y divide-line-soft px-4 pt-2 pb-3 text-[13px]">
+              {data.page.lines.map((l) => (
+                <li key={l} className="py-1.5">
+                  {l}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>Not checked yet.</Empty>
+          )}
+        </Card>
+      ) : (
       <div className="grid gap-4">
         <Card title={rows.find((r) => r.series === current)?.label ?? "Price history"}>
           <div className="px-3 pt-2 pb-3">{history.data ? <LineChart points={history.data.history} /> : <Loading />}</div>
@@ -147,6 +168,7 @@ export function WatchPage() {
           </div>
         </Card>
       </div>
+      )}
     </>
   );
 }

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { type Deps, listBookings, listTrips, sameGuide, type Trip, tripGuide } from "@travel-hub/core";
-import { first, type SqlDriver } from "@travel-hub/watch";
+import { getSetting, type SqlDriver, setSetting } from "@travel-hub/watch";
 
 /**
  * Writing offline guides to disk. They hold confirmation numbers, so they go to the
@@ -15,8 +15,7 @@ export const DEFAULT_GUIDE_DIR = join(ICLOUD, "Travel Guides");
 
 /** The synced folder, or null while syncing is off. */
 export async function guideSyncDir(db: SqlDriver): Promise<string | null> {
-  const r = await first<{ value: string }>(db, "SELECT value FROM settings WHERE key = ?", [KEY]);
-  return r?.value || null;
+  return (await getSetting<string | null>(db, KEY)) ?? null;
 }
 
 export async function setGuideSyncDir(db: SqlDriver, dir: string | null): Promise<void> {
@@ -24,7 +23,7 @@ export async function setGuideSyncDir(db: SqlDriver, dir: string | null): Promis
     if (!isAbsolute(dir)) throw new Error("The guide folder must be a full path");
     if (!existsSync(dirname(dir))) throw new Error(`No folder ${dirname(dir)}${dir === DEFAULT_GUIDE_DIR ? " (is iCloud Drive on?)" : ""}`);
   }
-  await db.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [KEY, dir ?? ""]);
+  await setSetting(db, KEY, dir);
 }
 
 /** Write a guide unless the file already says the same. Returns whether it wrote. */

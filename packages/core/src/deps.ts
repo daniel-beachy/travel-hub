@@ -18,6 +18,8 @@ export interface Deps {
   log?: (line: string) => void;
   /** Take the one-check-at-a-time lock; null when another run holds it. */
   lock?: () => (() => void) | null;
+  /** A public web page's HTML, for page watches; absent in demos. */
+  fetchPage?: (url: string) => Promise<string>;
   /** Trip folders (brief, journal, research) outside the repo; absent in tests and demos. */
   notebook?: NotebookStore;
 }
