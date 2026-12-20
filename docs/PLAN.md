@@ -173,11 +173,27 @@ One HTML file per trip for the owner's phone, made from the bookings, the day pl
 
 - **Plain on purpose:** no scripts and nothing loaded from outside, because phone file previews may run neither. Sections fold with `<details>`; phone numbers are call links.
 - **`guide.md`:** `## YYYY-MM-DD · Title` sections join that day; other `##` sections become reference pages. Raw HTML shows as text.
-- **Where it goes:** `th guide <trip>` writes it to the private data folder, and the Bookings tab opens it. `th guide sync on` keeps booked trips' guides in a synced folder (iCloud Drive by default), refreshed by the scheduled check. It's off until the owner turns it on.
+- **Where it goes:** `th guide <trip>` writes it to the private data folder, and the Bookings tab opens it. `th guide sync on` keeps booked trips' guides in a synced folder (iCloud Drive by default), refreshed by the scheduled check. Off by default; the owner turned it on 2026-12-20.
 
 ## Leg time limits
 
 A leg's `depart_after` and `arrive_by` (per airport, local "HH:MM") leave out flights that can't be reached from the stay. Like the layover limit, they apply in the watch and again when older checks are ranked.
+
+## Next: work that needs no input (agreed 2026-12-20)
+
+Saved for unattended cloud sessions. Everything here uses made-up data only; a clone has no real data, and none may be added. Pushing to `main` and publishing the demo are fine once `npm run check` passes.
+
+1. **The public demo.** The whole dashboard on GitHub Pages, running in the browser on made-up data.
+   - Copy Finance Hub's pattern (public repo `daniel-beachy/finance-hub`, `docs/APP.md`): `createApp(deps)` runs inside the page on sql.js, behind one switch in `packages/web/src/api.ts` and a `VITE_MODE=demo` build flag; the clock is pinned to the demo data's last day; a Pages workflow builds it.
+   - A seed script builds the demo database from code. Invent the people, trips, dates, bookings and prices: don't adapt anything from the owner's trips, including the ones these docs hint at. Include one trip still being planned (weeks of price history, deals, hotel tiers, verdicts), one that's booked (bookings, fit check, day plan, guide) and one that's finished, plus agency runs, findings, questions and a brief and journal.
+   - Live searches, checks and pushes are switched off in the demo and say so. The normal build must contain no demo code.
+   - Done when every page works on the demo with no console errors, has had a `ui-qa` pass at desktop widths in light and dark, and the public link has been opened and checked.
+2. **A Presentations tab.** Trip pages already open a trip's presentations. Add one page that lists them all by trip, newest first, and opens each one. Add two made-up ones to the demo.
+3. **Design drafts, documents only:** activities and schedules first, then open-ended discovery ("where should we go?"). Each says what it does, its data model, free data sources checked, and the questions for the owner. No code.
+
+Needs Node 26 or newer. A Linux clone is untested: Keychain, launchd, the Python tools and the Mac app aren't needed for any of this. Fix what stops `npm ci`, `npm run check` and `npm run build` there first.
+
+**Not in this list: the interactive trip app.** The owner wants something closer to an app on the phone than the guide file. What it should do gets decided with them first, so don't design or build it unattended.
 
 ## When the plan is wrong
 
