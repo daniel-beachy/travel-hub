@@ -14,11 +14,14 @@ export const DEV_WEB_PORT = 5211;
 export function buildServerApp(ctx: AppContext, port: number) {
   const allowed = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://127.0.0.1:${DEV_WEB_PORT}`, `http://localhost:${DEV_WEB_PORT}`]);
   const api = createApp({ ...ctx.deps, status: () => hubStatus(ctx), notifyTest: ctx.deps.notifier ? () => sendTestPush(ctx) : undefined });
+  const hosts = new Set([...allowed].map((o) => new URL(o).host));
   const root = new Hono();
-  // A page on another site must not be able to drive this API from the browser.
-  root.use("/api/*", async (c, next) => {
+  // There is no login, so only pages served from this Mac's own address may use it. The Host check
+  // stops a site that points its own name at 127.0.0.1; the Origin check stops other sites' pages.
+  root.use("*", async (c, next) => {
+    if (!hosts.has(c.req.header("host") ?? "")) return c.json({ error: "Host not allowed" }, 403);
     const origin = c.req.header("origin");
-    if (c.req.method !== "GET" && origin && !allowed.has(origin)) return c.json({ error: "Origin not allowed" }, 403);
+    if (origin && !allowed.has(origin)) return c.json({ error: "Origin not allowed" }, 403);
     await next();
   });
   root.route("/", api);
