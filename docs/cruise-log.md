@@ -57,6 +57,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 06:20 UTC | lock | B19
 2026-12-28 06:23 UTC | done | B19 | Every price on the trip, bookings, trips, desk and watch pages uses the trip's, series' or booking's own currency; money() now requires one, so a page can't forget it. Fare tables and headers name the real number of travelers, targets are typed in the watch's currency, and chart labels make room for longer signs. Unit tests for the title, euros and typed prices; the page itself has no test, but was seen with a made-up euro trip for one and a euro booking on a dollar trip, at 1440, 1024 and 375 px, light and dark. Subagents: none
 2026-12-28 06:23 UTC | lock | B20
+2026-12-28 06:24 UTC | done | B20 | A hotel's details list the people set up and anyone else who left a verdict there, so an old name's no can be seen and cleared. Done in the browser too: pressing No again removed Ruled out. The listing rule is a new function, so its test was not run against the old code. Seen at 1440 px light and 375 px dark. All bugs B1 to B21 are done; next is T13. Subagents: none
 
 ## For the owner
 
