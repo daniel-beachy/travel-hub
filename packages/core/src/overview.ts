@@ -9,6 +9,7 @@ import { type HotelProfile, hotelLinks, hotelProfiles, loved, ruledOut } from ".
 import { type FlightDetail, type FlightOption, type LegTimes, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
 import { type HotelPick, loadRankInputs, type RankOptions, type RankResult, rankTiers, rankTrip, storedOptions, type Tier } from "./ranking.ts";
+import { loadReadiness, type Readiness } from "./readiness.ts";
 import { rateWatch } from "./ratings.ts";
 import { getTrip, legLayoverLimit, legTimes, type Trip, tripOwner } from "./trips.ts";
 
@@ -83,6 +84,7 @@ export interface TripOverview {
   alerts: Alert[];
   /** Bookings, the day-by-day plan and the fit check. */
   plan: TripPlan;
+  readiness: Readiness;
 }
 
 function fareCell(r: SeriesRow, maxLayoverHours: number | null, times: LegTimes | undefined, deal: DealRating | null, fresh: Freshness): FareCell | null {
@@ -211,5 +213,5 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now" | "timeZone">, 
 
   const alerts = await listAlerts(deps.db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id), limit: 20 });
   const plan = tripPlan(trip, allBookings, today(deps));
-  return { trip, ranking, tiers, picks, legs, stays, alerts, plan };
+  return { trip, ranking, tiers, picks, legs, stays, alerts, plan, readiness: await loadReadiness(deps, trip) };
 }

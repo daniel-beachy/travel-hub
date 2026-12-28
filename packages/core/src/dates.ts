@@ -58,3 +58,10 @@ export function dateSpan(from: string, to: string): string {
   if (from === to) return dayMonth(from);
   return from.slice(0, 7) === to.slice(0, 7) ? `${dayMonth(from)}–${new Date(`${to}T00:00:00Z`).getUTCDate()}` : `${dayMonth(from)}–${dayMonth(to)}`;
 }
+
+/** The same day some months later, or that month's last day when it has no such day. */
+export function addMonths(date: string, months: number): string {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+}

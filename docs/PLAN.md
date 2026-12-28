@@ -120,12 +120,13 @@ Over stdio (`th mcp`), registered once with `claude mcp add --scope user`. Resul
 
 - **Live search (no watch needed):** `search_flights` (routes × dates, with stops and airline filters), `flight_dates` (cheapest fare per day across a window, for comparing dates), `compare_destinations` (cheapest fare per destination from one or more origins over a window), `search_stays` (a place and dates, with filters), `stay_details` (rooms and rates for one hotel), `find_airports`.
 - **Trips:** `list_trips`, `trip_overview` (spec, watches, latest prices with deal ratings, ranking, shortlisted hotels with profiles and links, `deals_off_shortlist`), `save_trip` (create or update from a spec; creates its watches), `set_hotel_info` (a hotel's profile: offerings, pros, cons, bed, location, notes, links; and per trip and stay: meals, a note, transfers, daily costs), with ranking options on `trip_overview` (leave and home days, sort, a specific hotel, origins, nonstop).
+- **Readiness (2026-12-28):** `trip_readiness` (what's left to settle besides bookings), `answer_readiness`, `save_entry_rule` (what a country's official page says).
 - **Watches:** `list_watches` (every watch with latest, low, target and series tripwires), `price_history`, `set_target` (a watch's target, or a tripwire on one series or a `prefix*`, with a note), `pause_watch`, `check_now`.
 - **Watching for Claude:** `changes_since` (everything the watches recorded since a time: new lows, moves, new and gone prices, top deals, alerts, with hotel cards), also `th changes --since`; `send_push`, also `th notify send`.
 - **Alerts:** `list_alerts` (with `pushed` and `push_skipped`), `dismiss_alert`, `notify_test`.
 - **The agency (2026-12-15):** `agency_work` (is there anything to do?), `agency_context` (everything a run needs in one call), `start_run` and `finish_run` (with the weekly-limit percent at each end), `save_finding`, `update_finding`, `ask_question`, `answer_question`, `handle_note`, `set_pick`, `hub_health`.
 - **Pages (2026-12-18):** `watch_page` (watch a page's prices or chosen words; changes raise `page_change`, recorded but not pushed).
-- **Bookings and feedback (2026-12-17):** `save_booking` (record, change or cancel a booking), `trip_plan` (bookings by day, the fit check, deadlines), `save_hotel_feedback` (an owner's verdict on a hotel); `set_hotel_info` also takes `refundable_pct` and `refundable_note`, and `trip_overview` shows what's booked, the fit check and each hotel's verdicts.
+- **Bookings and feedback (2026-12-17):** `save_booking` (record, change or cancel a booking), `trip_plan` (bookings by day, the fit check, deadlines, the readiness list), `save_hotel_feedback` (an owner's verdict on a hotel); `set_hotel_info` also takes `refundable_pct` and `refundable_note`, and `trip_overview` shows what's booked, the fit check and each hotel's verdicts.
 
 ## Dashboard
 
@@ -172,6 +173,18 @@ Started 2026-12-17, when the first hotel was booked.
 - **Refundable vs. lowest.** Google's lowest rate is usually non-refundable. Research records per hotel how much more its free-cancellation rate costs (`refundable_pct`, with a note), and a stay marked `refundable: true` prices each hotel with that premium where known and says where it isn't.
 - **The owners' feedback** lives on the hotel's profile, apart from Claude's pros and cons, kept across trips: per person a verdict (love, like, maybe, no) and a note, from the dashboard's hotel details or saved by Claude (`save_hotel_feedback`, e.g. from a presentation's votes). A "no" from either rules the hotel out of rankings, tiers, deal alerts and `beats_booking`; "love" shows as a mark.
 - **The plan and fit check** (MCP `trip_plan`, the trip page's Bookings tab): the bookings by day, each night's lodging, and checks: legs and stays not booked yet (with the date the bookings imply), a flight landing after check-in day or leaving before check-out (paid nights lost), nights with nowhere to stay (unless the spec says why), overlapping stays, connections between different airports with nothing between them, timed bookings that overlap, and free-cancellation deadlines coming up.
+
+## Trip readiness (2026-12-28)
+
+What ruins trips besides prices, as one list per trip (`core/readiness.ts`; the Bookings tab's "Ready to go?"; MCP `trip_readiness`, also in `trip_plan` and `agency_context`). Whether bookings fit together stays with the fit check.
+
+- **Worked out, not typed in.** Code builds the items from the trip's airports, dates, travelers and bookings: each passport, entry form or visa per country, names on tickets, insurance within the insurers' window, rides between airport and stay, checked bags in the price, time zones and clock changes. Each has a status (`open`, `ok`, `not_needed`), who it's for, a due date and its sources. `waits` marks one with nothing to do until something is booked or priced.
+- **Answers** (`readiness_answers`) keep what they answered. Later dates, another country or a new ticket open the item again. The owners tap one, or Claude records what they said with `answer_readiness`.
+- **Passports:** the hub asks only whether one is valid past a date, and keeps that date. Never a number or an image; a note that looks like one is refused. A flight that touches another country has `ready_to_book: false` until every passport is confirmed.
+- **Country rules** (`core/entryRules.ts`) name an official page and the day it was read. The hub ships three, for US passports: the Schengen area, the UK and Canada. Claude records others, or a fresh reading, with `save_entry_rule`; the newest reading wins. A rule that's missing or was read over six months ago makes its items say "Check this", never ok, unless whoever answers has read the rule themselves. Another passport country is set with `set_people`. Rules can't be told for people on different passports.
+- **Findings:** an open item due within 14 days, or overdue, becomes a finding, and closes when it's settled. "Done" on the finding settles the item. They don't count as work for a scheduled run: they wait for the owner.
+- **Not covered:** countries you only change planes in, and rules for children.
+- **Airports** (`core/airports.ts`): country and time zone per code, generated by `scripts/make-airports.py` from the `airportsdata` package (MIT).
 
 ## Agency D: the offline trip guide
 

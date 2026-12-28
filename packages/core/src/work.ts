@@ -231,11 +231,12 @@ export async function tripWork(deps: Pick<Deps, "db" | "now" | "timeZone">, trip
       reasons.push(...(await turnedDown(db, trip, run.started_at)));
       reasons.push(...(await moves(db, trip, watches, run, rules)));
     }
+    // The readiness list's own findings are left out: they wait for the owner, and a question isn't work.
     const due = [
       ...all.filter((b) => b.status === "booked" && b.refundable_until).map((b) => ({ text: `free cancellation on ${b.title} ends`, on: b.refundable_until! })),
       ...(
         await db.all<{ title: string; due_on: string }>(
-          "SELECT title, due_on FROM findings WHERE trip_id = ? AND due_on IS NOT NULL AND (status IN ('new', 'seen', 'accepted') OR (status = 'snoozed' AND snoozed_until <= ?))",
+          "SELECT title, due_on FROM findings WHERE trip_id = ? AND due_on IS NOT NULL AND key NOT LIKE 'readiness:%' AND (status IN ('new', 'seen', 'accepted') OR (status = 'snoozed' AND snoozed_until <= ?))",
           [trip.id, day],
         )
       ).map((f) => ({ text: f.title, on: f.due_on })),

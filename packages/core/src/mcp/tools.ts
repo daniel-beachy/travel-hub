@@ -13,7 +13,7 @@ import {
   setSeriesTarget,
   setTarget,
 } from "@travel-hub/watch";
-import { answerQuestion, askQuestion, FINDING_KINDS, FINDING_STATUSES, finishRun, getPeople, handleNote, PRIORITIES, ROLES, RUN_STATUSES, saveFinding, setPeople, setPick, startRun, updateFinding } from "../agency.ts";
+import { answerQuestion, askQuestion, FINDING_KINDS, FINDING_STATUSES, finishRun, getPeople, handleNote, PRIORITIES, ROLES, RUN_STATUSES, saveFinding, setPeople, setPick, startRun } from "../agency.ts";
 import { BOOKING_KINDS, type BookingInput, listBookings, paidCents, saveBooking, tripPlan } from "../bookings.ts";
 import { changesSince } from "../changes.ts";
 import { type CheckRun, checkAndNotify } from "../check.ts";
@@ -21,6 +21,7 @@ import { isDate, shortDate, today } from "../dates.ts";
 import { type DealRating, rateDeal } from "../deals.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
 import { agencyContext, hubHealth } from "../desk.ts";
+import { getPassportCountry, saveEntryRule, setPassportCountry } from "../entryRules.ts";
 import { getHotelProfile, type HotelProfilePatch, saysAllInclusive, setHotelFeedback, setHotelProfile, VERDICTS, type Verdict } from "../hotels.ts";
 import { type TripOverview, tripOverview } from "../overview.ts";
 import { savePageWatch } from "../pages.ts";
@@ -31,6 +32,7 @@ import { sendAgentPush } from "../push.ts";
 import { allWork, getWorkRules, tripWork, WORK_LEVELS } from "../work.ts";
 import { watchFreshness } from "../ratings.ts";
 import type { RankedTrip, RankOptions } from "../ranking.ts";
+import { answerReadiness, loadReadiness, settleFinding } from "../readiness.ts";
 import { DEFAULT_DEAL_PCT, getTrip, type HotelInfo, listTrips, MEALS, type Meals, saveTrip, type TripStatus, tripOwner } from "../trips.ts";
 
 export interface McpContext {
@@ -827,12 +829,74 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
     description:
       "A trip's bookings, day by day (flights, check-ins and check-outs, activities, the fixed-date legs not booked yet) with where each night is spent, the free-cancellation deadlines, and a fit check: " +
       "legs and stays not booked yet (with the dates the bookings imply), a flight landing after check-in day or leaving before check-out (paid nights lost), a late arrival on check-in day, nights with nowhere to stay, overlapping stays, " +
-      "back-to-back flights at different airports, timed bookings that overlap, deadlines within 21 days. Levels: problem, warn, todo, info. Cancelled bookings are listed apart.",
+      "back-to-back flights at different airports, timed bookings that overlap, deadlines within 21 days. Levels: problem, warn, todo, info. Cancelled bookings are listed apart. " +
+      "Also the readiness list (see trip_readiness): paperwork and practical things no booking shows.",
     inputSchema: { type: "object", properties: { trip: tripArg }, required: ["trip"] },
     readOnly: true,
     async run({ deps }, args) {
       const trip = await getTrip(deps.db, str(args, "trip", true));
-      return { trip: { id: trip.id, slug: trip.slug, name: trip.name }, ...tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), today(deps)) };
+      return { trip: { id: trip.id, slug: trip.slug, name: trip.name }, ...tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), today(deps)), readiness: await loadReadiness(deps, trip) };
+    },
+  },
+  {
+    name: "trip_readiness",
+    description:
+      "What still has to be settled before a trip, besides bookings that fit: each passport valid long enough for the countries visited, entry forms and visas, names on tickets, travel insurance within the insurers' window, rides between airport and stay, checked bags in the price, time zones and clock changes. " +
+      "Worked out in code from the trip's facts; each item has a status (open, ok, not_needed), who it's for, a due date and its sources with the day they were read. check: the country's rule is missing or was read over six months ago, so nothing about it counts as ok yet: open the government's page and record it with save_entry_rule. waits: nothing to do until something is booked or priced. " +
+      "flights: legs not booked yet. Never tell the owner to book one with ready_to_book false; ask about the passport first. Open items due within two weeks show as findings by themselves; don't raise your own for them.",
+    inputSchema: { type: "object", properties: { trip: tripArg }, required: ["trip"] },
+    readOnly: true,
+    async run({ deps }, args) {
+      const trip = await getTrip(deps.db, str(args, "trip", true));
+      return { trip: { id: trip.id, slug: trip.slug, name: trip.name }, ...(await loadReadiness(deps, trip)) };
+    },
+  },
+  {
+    name: "answer_readiness",
+    description:
+      "Record what the owner said about one item of the readiness list: ok, not_needed, or open to ask again. Only what they told you or a document showed you, never a guess. A passport is ok when its holder says it's valid past the date in the item's title; the hub keeps that date and nothing else, so never put a passport number, a scan or a document number in a note. " +
+      "An answer stops counting when the trip changes under it (later dates, another country, a new ticket).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        trip: tripArg,
+        item: { type: "string", description: "The item's key, from trip_readiness" },
+        status: { type: "string", enum: ["ok", "not_needed", "open"] },
+        rule_checked: { type: "boolean", description: "For an item with check: true when the person answering read the official rule today. Better: read it yourself and use save_entry_rule" },
+        by: { type: "string", description: "Who said so, by first name" },
+        note: { type: "string", description: "Short, e.g. 'bought with the flights'" },
+      },
+      required: ["trip", "item", "status"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      const trip = await getTrip(deps.db, str(args, "trip", true));
+      return answerReadiness(deps, trip, str(args, "item", true), args);
+    },
+  },
+  {
+    name: "save_entry_rule",
+    description:
+      "Record what a country asks of visitors, right after reading its official page (the government's own, or the EU's for the Schengen area; not a blog, not memory). It applies to every trip there for six months, then the readiness list asks for a fresh reading. A country that shares its rule (Schengen, the UK with Jersey, Guernsey and the Isle of Man) updates all of them.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        country: { type: "string", description: "Two-letter code, e.g. GR, or SCHENGEN" },
+        passport_months: { type: "integer", description: "Months the passport must stay valid; 0 when it only has to cover the stay" },
+        counted_from: { type: "string", enum: ["arrival", "departure"], description: "Months counted from arriving in or leaving the country (default departure)" },
+        entry: { type: "string", enum: ["none", "form", "visa"], description: "What a short visit needs before arriving" },
+        entry_name: { type: "string", description: "For a form or visa, with its article: 'an ETA', 'the arrival card'" },
+        detail: { type: "string", description: "One to three plain sentences: how to get it, cost, how long it takes, anything else the page asks" },
+        max_days: { type: ["integer", "null"], description: "Longest stay it covers, if the page says" },
+        sources: { type: "array", items: { type: "object" }, description: "[{ label, url }]: the https pages you read" },
+        checked_on: { type: "string", description: "The day you read them, YYYY-MM-DD (default today)" },
+        passport: { type: "string", description: "Whose passport the rule is about, two-letter code (default: the travelers', see set_people)" },
+      },
+      required: ["country", "passport_months", "entry", "detail", "sources"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      return { rule: await saveEntryRule(deps.db, args, today(deps), deps.now()) };
     },
   },
   {
@@ -1060,7 +1124,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   {
     name: "agency_context",
     description:
-      "Start here in every agent run that has something to do (trip lead, specialists, weekly review, debrief); a scheduled run asks agency_work first. The trip carries the same work field (none, light or full) with work_reasons: on none, finish quiet right away. One call returns what the run needs: the trip, its notebook paths (brief.md and journal.md in the trip's folder: read and update them), when each role last ran (pass that time to changes_since), recent runs' summaries, open findings, open questions, answers the owner gave that aren't folded into the brief yet, notes the owner left for the team, the best-value picks (turned_down_by: who has said no to that hotel since; choose another with set_pick), watch health problems, and the team's usage this week. Findings, questions, answers and notes marked general aren't about one trip but hold for this one too. Leave trip out for the whole agency (the weekly review).",
+      "Start here in every agent run that has something to do (trip lead, specialists, weekly review, debrief); a scheduled run asks agency_work first. The trip carries the same work field (none, light or full) with work_reasons: on none, finish quiet right away. One call returns what the run needs: the trip, its notebook paths (brief.md and journal.md in the trip's folder: read and update them), when each role last ran (pass that time to changes_since), recent runs' summaries, open findings, open questions, answers the owner gave that aren't folded into the brief yet, notes the owner left for the team, the best-value picks (turned_down_by: who has said no to that hotel since; choose another with set_pick), what's open on the readiness list (readiness; not_ready_to_book: flights that wait for a passport to be confirmed), watch health problems, and the team's usage this week. Findings, questions, answers and notes marked general aren't about one trip but hold for this one too. Leave trip out for the whole agency (the weekly review).",
     inputSchema: { type: "object", properties: { trip: tripArg } },
     readOnly: true,
     async run({ deps }, args) {
@@ -1115,7 +1179,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   {
     name: "save_finding",
     description:
-      "Raise or refresh something the team found: a deal worth booking, a better hotel, an activity, a logistics problem, a deadline, a risk, an idea. The key makes it raised once (e.g. 'deal:<trip>:<hotel>:<date>'); saving the same key updates it, and one the owner dismissed stays dismissed. Set action only when the owner should do something (book, decide, reply): those show under Needs you on the agency desk. detail is Markdown: the reasoning, numbers and sources. priority urgent only when it may vanish within a day.",
+      "Raise or refresh something the team found: a deal worth booking, a better hotel, an activity, a logistics problem, a deadline, a risk, an idea. The key makes it raised once (e.g. 'deal:<trip>:<hotel>:<date>'); saving the same key updates it, and one the owner dismissed stays dismissed. Keys starting readiness: belong to the readiness list. Set action only when the owner should do something (book, decide, reply): those show under Needs you on the agency desk. detail is Markdown: the reasoning, numbers and sources. priority urgent only when it may vanish within a day.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1148,7 +1212,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
     },
     readOnly: false,
     async run({ deps }, args) {
-      return { finding: await updateFinding(deps.db, Number(args.id), args, deps.now()) };
+      return { finding: await settleFinding(deps, Number(args.id), args) };
     },
   },
   {
@@ -1215,11 +1279,14 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   },
   {
     name: "set_people",
-    description: "Set who the team plans for, by first name (the owner and whoever usually travels with them). The dashboard offers these names for answering questions and leaving notes. Without people, returns the current list.",
-    inputSchema: { type: "object", properties: { people: { type: "array", items: { type: "string" } } } },
+    description: "Set who the team plans for, by first name (the owner and whoever usually travels with them). The dashboard offers these names for answering questions and leaving notes. passport_country: the country whose passports they travel on, for entry rules (default US); never a number. Without either, returns what's set.",
+    inputSchema: { type: "object", properties: { people: { type: "array", items: { type: "string" } }, passport_country: { type: "string", description: "Two-letter code, e.g. US" } } },
     readOnly: false,
     async run({ deps }, args) {
-      return { people: args.people === undefined ? await getPeople(deps.db) : await setPeople(deps.db, args.people) };
+      return {
+        people: args.people === undefined ? await getPeople(deps.db) : await setPeople(deps.db, args.people),
+        passport_country: args.passport_country === undefined ? await getPassportCountry(deps.db) : await setPassportCountry(deps.db, args.passport_country),
+      };
     },
   },
   {

@@ -36,7 +36,7 @@ describe("today", () => {
     expect(plan.deadlines[0]!.days_left).toBe(0);
     expect((await tripWork(deps, trip)).reasons.filter((r) => r.startsWith("Deadline"))).toEqual(["Deadline today: free cancellation on Nice Resort ends", "Deadline today: Decide on the hotel"]);
     // What was snoozed until tomorrow waits for tomorrow.
-    expect((await listFindings(deps.db, deps.now(), { time_zone: deps.timeZone })).map((f) => f.title)).toEqual(["Decide on the hotel"]);
+    expect((await listFindings(deps.db, deps.now(), { time_zone: deps.timeZone })).filter((f) => !f.key.startsWith("readiness:")).map((f) => f.title)).toEqual(["Decide on the hotel"]);
 
     s.advance(24);
     expect((await checkAndNotify(deps)).booking_alerts).toEqual([]);

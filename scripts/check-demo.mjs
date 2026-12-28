@@ -76,8 +76,14 @@ for (const t of trips) routes.push(`/trips/${t.slug}`, ...["bookings", "plan", "
 for (const w of watches) routes.push(`/watches/${w.id}`);
 await page.context().close();
 
-/** Outside pages the demo may link to. */
-const OUTSIDE = new Set(["https://github.com/daniel-beachy/travel-hub", "https://daniel-beachy.github.io/"]);
+/** Outside pages the demo may link to: the project's own, and the sources of the readiness list. */
+const OUTSIDE = new Set([
+  "https://europa.eu/youreurope/citizens/travel/entry-exit/non-eu-nationals/index_en.htm",
+  "https://www.usa.gov/renew-adult-passport",
+  "https://www.squaremouth.com/travel-insurance-benefits/pre-existing-condition",
+  "https://github.com/daniel-beachy/travel-hub",
+  "https://daniel-beachy.github.io/",
+]);
 const linked = new Set();
 let pressed = 0;
 let chosen = 0;
@@ -218,6 +224,14 @@ await Promise.all([
     const before = await p.getByRole("button", { name: "Dismiss" }).count();
     await p.getByRole("button", { name: "Dismiss" }).first().click();
     await p.waitForFunction((n) => [...document.querySelectorAll("main button")].filter((b) => b.innerText === "Dismiss" && b.checkVisibility()).length < n, before, { timeout: 5000 });
+  }),
+  walk("settle a passport, and take it back", "/trips/athens-and-crete?tab=bookings", async (p) => {
+    await sees(p, "Don't book yet");
+    await p.locator("li", { hasText: "Is Theo's passport valid" }).last().getByRole("button", { name: "Yes, it's valid" }).click();
+    await p.getByText("Don't book yet").waitFor({ state: "detached", timeout: 5000 });
+    await p.getByRole("button", { name: /^Show \d+ settled items$/ }).click();
+    await p.locator("li", { hasText: "Theo's passport is valid past" }).last().getByRole("button", { name: "Ask again" }).click();
+    await sees(p, "Don't book yet");
   }),
   walk("open the guide", "/trips/northern-lights?tab=bookings", async (p) => {
     const [tab] = await Promise.all([p.waitForEvent("popup"), p.getByRole("link", { name: "Open the guide" }).click()]);

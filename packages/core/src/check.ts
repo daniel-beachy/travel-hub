@@ -5,6 +5,7 @@ import { type Deps, NAMESPACE } from "./deps.ts";
 import { pageAlerts, pageProvider } from "./pages.ts";
 import { flightProvider } from "./providers/flights.ts";
 import { stayProvider } from "./providers/stays.ts";
+import { syncReadinessFindings } from "./readiness.ts";
 import { tripsTouched, updateTripBest } from "./tripAlerts.ts";
 import { listTrips, settleWatches } from "./trips.ts";
 
@@ -59,6 +60,7 @@ async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Pro
   const page_alerts: Alert[] = [];
   for (const w of result.touched) page_alerts.push(...(await pageAlerts(deps.db, w, deps.now())));
   const health_alerts = await resultDropAlerts(deps.db, result.touched, deps.now());
+  for (const trip of await listTrips(deps.db)) await syncReadinessFindings(deps, trip);
   const push = await sendPendingAlerts(deps.db, deps.notifier, deps.now());
   return { ...result, trip_alerts, deal_alerts, booking_alerts, page_alerts, health_alerts, push };
 }

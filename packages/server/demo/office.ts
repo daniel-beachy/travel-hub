@@ -1,8 +1,10 @@
 import {
   addNote,
+  answerReadiness,
   answerQuestion,
   askQuestion,
   dayMonth,
+  ENTRY_RULES,
   type Deps,
   finishRun,
   type FindingInput,
@@ -14,6 +16,7 @@ import {
   rankTrip,
   rateWatch,
   type Role,
+  saveEntryRule,
   saveFinding,
   setPick,
   startRun,
@@ -138,7 +141,7 @@ export function office(deps: Deps, trips: { crete: Trip; north: Trip; breton: Tr
       trip: crete.id,
       kind: "deal",
       title: `Olive Comet Resort is ${u.pct}% under its usual price`,
-      action: "Pick the day you fly home (the question below), then book the flights and the hotel together",
+      action: "Check Theo's passport, pick the day you fly home (the question below), then book the flights and the hotel together",
       priority: "high",
       due_on: "2031-02-16",
       value_cents: u.save,
@@ -230,6 +233,15 @@ Fly from Chania and sleep an hour longer.`,
       await updateFinding(db, f!.id, { status }, deps.now());
     }]);
 
+  // ---- the readiness list: answered from the trip page, one tap each ----
+  const settleItem = (when: string, trip: Trip, item: string, by: string, status: "ok" | "not_needed" = "ok") =>
+    add([when, async () => { await answerReadiness(deps, await getTrip(db, trip.id), item, { status, by }); }]);
+  // The rule that ships with the hub is years old by the demo's day, so the team reads the page again, as a real one would.
+  const readRule = async () => {
+    const { area, passport, ...rule } = ENTRY_RULES.find((r) => r.area === "SCHENGEN")!;
+    await saveEntryRule(db, { ...rule, country: area, passport, sources: rule.sources.slice(0, 1), detail: "No visa for up to 90 days in any 180, counting every Schengen country together. The passport must also be less than 10 years old on the day you arrive.", checked_on: date(deps.now().toISOString()) }, date(deps.now().toISOString()), deps.now());
+  };
+
   // ==== December: two trips begin ====
   add(
     ...session({
@@ -239,7 +251,7 @@ Fly from Chania and sleep an hour longer.`,
     }),
     ...session({
       role: "interview", trip: north, from: "2030-12-18T15:00:00.000Z", to: "2030-12-18T15:20:00.000Z", trigger: "owner", work: "full",
-      acts: [["2030-12-18T15:15:00.000Z", async () => {
+      acts: [["2030-12-18T15:06:00.000Z", readRule], ["2030-12-18T15:15:00.000Z", async () => {
         write(north, "brief.md", NORTH_BRIEF);
         log(north, "Wrote the brief: a week in the snow, two planned outings, everything else open.");
       }]],
@@ -249,6 +261,11 @@ Fly from Chania and sleep an hour longer.`,
       session({ role: "lodging", trip: trips[trip], from: `${day}T15:52:00.000Z`, to: `${day}T16:06:00.000Z`, trigger: "trip lead", summary: `Read up on ${name}: ${line}` }),
     ),
   );
+  settleItem("2030-12-18T15:08:00.000Z", north, "passport:Maya", "Maya");
+  settleItem("2030-12-18T15:09:00.000Z", north, "passport:Theo", "Theo");
+  settleItem("2030-12-18T15:10:00.000Z", crete, "passport:Maya", "Maya");
+  settleItem("2031-01-11T18:20:00.000Z", north, "name", "Maya");
+  settleItem("2031-01-12T19:00:00.000Z", north, "insurance", "Theo");
   answer("2030-12-19T23:10:00.000Z", "nonstop", "Theo", "No, one stop is fine");
   note("2030-12-30T18:40:00.000Z", "empty-day", crete, "Theo", "Can we keep one whole day with nothing planned at all?");
 
@@ -354,8 +371,8 @@ Fly from Chania and sleep an hour longer.`,
     },
     "2031-01-30": { say: "You passed on Harbour Thimble House. Ideas for the days on Crete come later today.", acts: [["14:40", async () => log(crete, "Passed on Harbour Thimble House's sale: Theo wants a pool.")]] },
     "2031-02-09": { say: "Olive Comet Resort dropped by about a third overnight. Lodging takes a proper look tomorrow." },
-    "2031-02-10": { say: "Your time off is settled, so everything can be booked. Lodging is comparing hotels now.", acts: [["14:39", reply("time-off", "Lovely. That covers every date we're watching, so flights and hotel can be booked now.")], ["14:42", async () => log(crete, "Time off is settled: any days from May 9 to 25.")]] },
-    "2031-02-11": { say: "Olive Comet Resort is still on sale. Your answer on the day home is all we need.", acts: [["14:40", oliveSale], ["14:42", heraklion]] },
+    "2031-02-10": { say: "Your time off is settled, so booking can start once Theo has checked his passport. Lodging is comparing hotels now.", acts: [["14:39", reply("time-off", "Lovely. That covers every date we're watching, so flights and hotel can be booked as soon as Theo has checked his passport.")], ["14:42", async () => log(crete, "Time off is settled: any days from May 9 to 25.")]] },
+    "2031-02-11": { say: "Olive Comet Resort is still on sale. We need the day home, and Theo's passport checked.", acts: [["14:40", oliveSale], ["14:42", heraklion]] },
     "2031-02-12": {
       say: "Olive Comet Resort is still on sale. Google hasn't answered one search for a day, Heraklion to Milwaukee on May 24; it isn't a flight we'd pick.",
       acts: [["14:39", oliveSale], ["14:41", heraklion], ["14:44", async () => log(crete, "Olive Comet Resort still on sale, day four. Waiting for the day home.")]],

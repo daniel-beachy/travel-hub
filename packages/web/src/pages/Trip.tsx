@@ -7,6 +7,7 @@ import { CheckNowButton } from "../components/CheckNow.tsx";
 import { DealMark, dealWorthShowing, HotelLinks, HotelProfileView } from "../components/Deal.tsx";
 import { ExternalIcon } from "../components/icons.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
+import { readinessAttention } from "../components/Readiness.tsx";
 import { PlanTab, TeamTab, TierCards, useTeamCount } from "../components/TripTabs.tsx";
 import { todayPlus } from "../lib/clock.ts";
 import { ago, clock, day, dayShort, daysIn, duration, fareTitle, plural, stopsLabel, tripRange } from "../lib/format.ts";
@@ -58,8 +59,8 @@ export function Trip() {
 
   if (error) return <ErrorNote error={error} back={{ to: "/trips", label: "Back to trips" }} />;
   if (isLoading || !data) return <Loading />;
-  const { trip, ranking, tiers, legs, stays, alerts, plan } = data;
-  const attention = planAttention(plan);
+  const { trip, ranking, tiers, legs, stays, alerts, plan, readiness } = data;
+  const attention = planAttention(plan) + readinessAttention(readiness);
   const firstLeg = trip.spec.legs[0]!;
   const lastLeg = trip.spec.legs.at(-1)!;
   const lastChecked = [...legs.map((l) => l.watch?.last_checked_at), ...stays.map((s) => s.watch?.last_checked_at)].filter(Boolean).sort().at(-1) ?? null;
@@ -104,7 +105,7 @@ export function Trip() {
           >
             {label}
             {k === "bookings" && attention > 0 && (
-              <span className="num rounded-full bg-alert px-1.5 text-[11px] font-semibold leading-[18px] text-panel" title="Bookings that need a look">
+              <span className="num rounded-full bg-alert px-1.5 text-[11px] font-semibold leading-[18px] text-panel" title="Things that need a look">
                 {attention}
               </span>
             )}
@@ -113,7 +114,7 @@ export function Trip() {
         ))}
       </div>
 
-      {tab === "bookings" && <BookingsTab slug={trip.slug} plan={plan} />}
+      {tab === "bookings" && <BookingsTab slug={trip.slug} plan={plan} readiness={readiness} />}
       {tab === "plan" && <PlanTab slug={trip.slug} />}
       {tab === "team" && <TeamTab slug={trip.slug} />}
       {tab === "prices" && (

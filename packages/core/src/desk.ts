@@ -4,6 +4,7 @@ import { type Booking, listBookings, tripPlan } from "./bookings.ts";
 import { addDays, daysBetween, today } from "./dates.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { tripFolder } from "./notebook.ts";
+import { loadReadiness } from "./readiness.ts";
 import { listTrips, type Trip, tripOwner } from "./trips.ts";
 import { allWork, type TripWork, tripWork } from "./work.ts";
 
@@ -137,6 +138,15 @@ function planBrief(trip: Trip, bookings: Booking[], day: string) {
   };
 }
 
+/** What's still open on the readiness list, and which flights wait for it. */
+async function readinessBrief(deps: Pick<Deps, "db" | "now" | "timeZone">, trip: Trip) {
+  const r = await loadReadiness(deps, trip);
+  return {
+    open: r.items.filter((i) => i.status === "open" && !i.waits).map((i) => ({ key: i.key, who: i.who, title: i.title, due_on: i.due_on, check: i.check ?? undefined })),
+    not_ready_to_book: r.flights.filter((f) => !f.ready_to_book).map((f) => `${f.label}: ${f.why}`),
+  };
+}
+
 const workOf = (w: TripWork) => ({ work: w.work, work_reasons: w.reasons, last_full_run_at: w.last_full_run_at });
 
 export async function agencyContext(deps: Pick<Deps, "db" | "now" | "timeZone" | "notebook">, trip: Trip | null) {
@@ -164,6 +174,7 @@ export async function agencyContext(deps: Pick<Deps, "db" | "now" | "timeZone" |
     notes_from_owner: mark(await listNotes(deps.db, { ...about, unhandled: true })),
     picks: trip ? await tripPicks(deps.db, trip.id) : [],
     plan: trip ? planBrief(trip, await listBookings(deps.db, trip.id), today(deps)) : null,
+    readiness: trip ? await readinessBrief(deps, trip) : null,
     health: watchIssues,
     usage_this_week: await usageSummary(deps.db, now),
   };

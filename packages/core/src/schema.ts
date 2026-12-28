@@ -1,6 +1,8 @@
 import { type Migration, WATCH_MIGRATIONS } from "@travel-hub/watch";
 import { AGENCY_MIGRATIONS } from "./agency.ts";
 import { BOOKING_MIGRATIONS } from "./bookings.ts";
+import { ENTRY_RULE_MIGRATIONS } from "./entryRules.ts";
+import { READINESS_MIGRATIONS } from "./readiness.ts";
 
 export const TRAVEL_MIGRATIONS: Migration[] = [
   {
@@ -51,6 +53,8 @@ UPDATE watches SET paused = 1, active = 1 WHERE active = 0 AND namespace = 'trav
 );
 `,
   },
+  ...ENTRY_RULE_MIGRATIONS,
+  ...READINESS_MIGRATIONS,
 ];
 
 /** Every migration for the hub's database, watch core first. */
