@@ -67,6 +67,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 08:25 UTC | lock | T15
 2026-12-28 08:29 UTC | done | T15 | Published (CI and Demo green, tried on the live demo). A trip can push "urgent": only an agent's own push, a finding that becomes urgent, and a check that has failed for a full day; every other alert stays on record with the reason. "To your phone" on the trip page sets it without touching prices or baselines. all and important work as before (tested). No migration; the next is 0010. 7 new tests. Alerts card seen at 1024 px dark and 375 px light. Not checked: a real push to a phone. Next is T7. Subagents: none
 2026-12-28 09:06 UTC | lock | T7
+2026-12-28 09:10 UTC | done | T7 | New Presentations page: every trip's, archived trips' too, newest first, each opening as from its trip (GET /api/presentations). In the side menu; on a phone, a button on the Trips page. Also fixed there and on the trip page: on a phone, tapping "Open the saved copy" opened the copy on Claude. Seen with none, one and many at 1440, 1024 and 375 px, a mix of light and dark; check:demo passes. 3 new API tests. The demo has none until T8. Subagents: none
 
 ## For the owner
 
