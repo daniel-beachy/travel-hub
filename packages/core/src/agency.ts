@@ -283,6 +283,12 @@ export async function listRuns(db: SqlDriver, opts: { trip_id?: number; since?: 
   return rows.map(toRun);
 }
 
+/** When each role's latest finished run started, for a trip or the whole agency. */
+export async function lastRunByRole(db: SqlDriver, trip_id?: number): Promise<Record<string, string>> {
+  const rows = await db.all<{ role: string; at: string }>(`SELECT role, MAX(started_at) AS at FROM agent_runs WHERE status != 'running' ${trip_id === undefined ? "" : "AND trip_id = ?"} GROUP BY role ORDER BY at DESC`, trip_id === undefined ? [] : [trip_id]);
+  return Object.fromEntries(rows.map((r) => [r.role, r.at]));
+}
+
 /**
  * What one run used of the weekly limit. The start and end readings are the whole
  * account's, so a run that overlapped other Claude work reads high; null when a
@@ -374,12 +380,13 @@ export async function updateFinding(db: SqlDriver, id: number, input: { status?:
 }
 
 /** Open findings: new, seen or accepted, plus snoozed ones whose date has come. */
-export async function listFindings(db: SqlDriver, now: Date, opts: { trip_id?: number; all?: boolean; limit?: number; time_zone?: string } = {}): Promise<Finding[]> {
+/** Findings, questions and notes take `general`: with a trip, also those about no trip in particular. */
+export async function listFindings(db: SqlDriver, now: Date, opts: { trip_id?: number; general?: boolean; all?: boolean; limit?: number; time_zone?: string } = {}): Promise<Finding[]> {
   const today = dayAt(now, opts.time_zone);
   const where = opts.all ? ["1 = 1"] : ["(status IN ('new', 'seen', 'accepted') OR (status = 'snoozed' AND snoozed_until <= ?))"];
   const params: SqlValue[] = opts.all ? [] : [today];
   if (opts.trip_id !== undefined) {
-    where.push("trip_id = ?");
+    where.push(opts.general ? "(trip_id = ? OR trip_id IS NULL)" : "trip_id = ?");
     params.push(opts.trip_id);
   }
   const rows = await db.all(
@@ -421,7 +428,7 @@ export async function answerQuestion(db: SqlDriver, id: number, input: { answer?
   return toQuestion((await first<Record<string, unknown>>(db, "SELECT * FROM questions WHERE id = ?", [id]))!);
 }
 
-export async function listQuestions(db: SqlDriver, opts: { trip_id?: number; status?: "open" | "answered" | "unused" | "all" } = {}): Promise<Question[]> {
+export async function listQuestions(db: SqlDriver, opts: { trip_id?: number; general?: boolean; status?: "open" | "answered" | "unused" | "all" } = {}): Promise<Question[]> {
   const where: string[] = [];
   const params: SqlValue[] = [];
   const st = opts.status ?? "open";
@@ -429,7 +436,7 @@ export async function listQuestions(db: SqlDriver, opts: { trip_id?: number; sta
   if (st === "answered") where.push("status = 'answered'");
   if (st === "unused") where.push("status = 'answered' AND used_at IS NULL");
   if (opts.trip_id !== undefined) {
-    where.push("trip_id = ?");
+    where.push(opts.general ? "(trip_id = ? OR trip_id IS NULL)" : "trip_id = ?");
     params.push(opts.trip_id);
   }
   const rows = await db.all(`SELECT * FROM questions ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC LIMIT 200`, params);
@@ -454,12 +461,12 @@ export async function handleNote(db: SqlDriver, id: number, input: { run_id?: un
   return (await first<TeamNote>(db, "SELECT * FROM team_notes WHERE id = ?", [id]))!;
 }
 
-export async function listNotes(db: SqlDriver, opts: { trip_id?: number; unhandled?: boolean; limit?: number } = {}): Promise<TeamNote[]> {
+export async function listNotes(db: SqlDriver, opts: { trip_id?: number; general?: boolean; unhandled?: boolean; limit?: number } = {}): Promise<TeamNote[]> {
   const where: string[] = [];
   const params: SqlValue[] = [];
   if (opts.unhandled) where.push("handled_at IS NULL");
   if (opts.trip_id !== undefined) {
-    where.push("trip_id = ?");
+    where.push(opts.general ? "(trip_id = ? OR trip_id IS NULL)" : "trip_id = ?");
     params.push(opts.trip_id);
   }
   return db.all<TeamNote>(`SELECT * FROM team_notes ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC LIMIT ?`, [...params, opts.limit ?? 50]);
