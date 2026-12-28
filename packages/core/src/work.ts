@@ -4,6 +4,7 @@ import { beatsFor, quietBecauseBooked } from "./bookingAlerts.ts";
 import { bookedParts, listBookings } from "./bookings.ts";
 import { daysBetween, today } from "./dates.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
+import { getHotelProfile } from "./hotels.ts";
 import { flightSeries } from "./providers/flights.ts";
 import { staySeries } from "./providers/stays.ts";
 import { loadRankInputs, type RankedTrip, rankTrip } from "./ranking.ts";
@@ -188,6 +189,18 @@ async function moves(db: SqlDriver, trip: Trip, watches: Watch[], run: FullRun, 
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** Best-value picks someone has said no to since the last full run. */
+async function turnedDown(db: SqlDriver, trip: Trip, since: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const p of await tripPicks(db, trip.id)) {
+    const feedback = (await getHotelProfile(db, p.hotel_key))?.feedback ?? [];
+    const by = p.turned_down_by.filter((who) => feedback.some((f) => f.who === who && f.at > since));
+    const stay = trip.spec.stays.find((s) => s.id === p.stay_id);
+    if (stay && by.length) out.push(`${by.join(" and ")} said no to the best-value pick for ${stay.label}: choose another`);
+  }
+  return out;
+}
+
 export async function tripWork(deps: Pick<Deps, "db" | "now" | "timeZone">, trip: Trip, given?: WorkRules): Promise<TripWork> {
   const { db } = deps;
   const now = deps.now();
@@ -215,6 +228,7 @@ export async function tripWork(deps: Pick<Deps, "db" | "now" | "timeZone">, trip
       reasons.push(...(await standingAlerts(db, trip, watches, run.started_at, now, deps.timeZone)));
       const changed = all.filter((b) => b.updated_at > run.started_at);
       if (changed.length) reasons.push(`${changed.length === 1 ? "A booking" : `${changed.length} bookings`} added or changed: ${changed.slice(0, 3).map((b) => b.title).join(", ")}`);
+      reasons.push(...(await turnedDown(db, trip, run.started_at)));
       reasons.push(...(await moves(db, trip, watches, run, rules)));
     }
     const due = [

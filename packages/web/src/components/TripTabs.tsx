@@ -22,6 +22,8 @@ export function TierCards({ tiers, sort, hotels }: { tiers: Tier[]; sort: "per_n
   const [why, setWhy] = useState(false);
   if (!tiers.length) return null;
   const pick = tiers.find((t) => t.id === "pick");
+  const standing = pick?.picks?.filter((p) => !p.turned_down_by.length) ?? [];
+  const turnedDown = (pick?.picks ?? []).flatMap((p) => (p.turned_down_by.length ? [`${p.turned_down_by.join(" and ")} said no to ${hotels.get(p.hotel_key)?.name ?? "the hotel the team picked"}.`] : []));
   const value = (r: RankedTrip) => (sort === "per_night" ? r.per_night_cents : r.total_cents);
   const priced = tiers.filter((t) => t.best).map((t) => value(t.best!));
   const cheapest = priced.length ? Math.min(...priced) : null;
@@ -36,7 +38,7 @@ export function TierCards({ tiers, sort, hotels }: { tiers: Tier[]; sort: "per_n
               <div className="eyebrow">{settled ? "As booked" : t.label}</div>
               {!r ? (
                 <p className="mt-1.5 text-[12.5px] text-muted">
-                  {t.hotels === 0 ? (t.id === "room_only" ? "No room-only hotels priced." : `No hotel known to be ${t.label.toLowerCase()} yet. The team records meal plans as it researches.`) : "Nothing fits the filters at this tier."}
+                  {t.id === "pick" && turnedDown.length ? `${turnedDown.join(" ")} The team chooses another on its next run.` : t.hotels === 0 ? (t.id === "room_only" ? "No room-only hotels priced." : `No hotel in the running is known to be ${t.id === "breakfast" ? "breakfast-included" : t.label.toLowerCase()}. The team records meal plans as it researches.`) : "Nothing fits the filters at this tier."}
                 </p>
               ) : (
                 <>
@@ -83,14 +85,14 @@ export function TierCards({ tiers, sort, hotels }: { tiers: Tier[]; sort: "per_n
                   })}
                 </>
               )}
-              <div className="mt-2 text-[11.5px] text-faint">{t.id === "pick" ? "Picked by the team" : `${plural(t.hotels, "hotel")} at this tier`}</div>
+              <div className="mt-2 text-[11.5px] text-faint">{t.id === "pick" ? (r ? "Picked by the team" : null) : `${plural(t.hotels, "hotel")} at this tier`}</div>
             </div>
           );
         })}
       </div>
-      {pick?.picks?.length ? (
+      {standing.length ? (
         <div className="border-t border-line-soft px-4 py-2.5 text-[12.5px]">
-          {pick.picks.map((p) => (
+          {standing.map((p) => (
             <div key={p.stay_id}>
               <span className="font-medium">Why the best value: </span>
               {p.headline}

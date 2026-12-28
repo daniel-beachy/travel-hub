@@ -507,7 +507,7 @@ export const TOOLS: Tool[] = [
           label: tier.label,
           hotels: tier.hotels,
           best: tier.best ? briefRanked(tier.best, t.spec.travelers, look) : null,
-          picks: tier.picks?.map((p) => ({ stay_id: p.stay_id, hotel_key: p.hotel_key, headline: p.headline, score: p.score })),
+          picks: tier.picks?.map((p) => ({ stay_id: p.stay_id, hotel_key: p.hotel_key, headline: p.headline, score: p.score, turned_down_by: p.turned_down_by.length ? p.turned_down_by : undefined })),
         })),
         date_grid: o.ranking.grid,
         missing_prices: o.ranking.missing,
@@ -1047,7 +1047,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
       "Ask this first in a scheduled run, before loading anything else: is there anything to do? For every trip (or one), work is worked out from the hub's records, with plain reasons:\n" +
       "- none: nothing happened and there's no flight left to watch. Finish right away: start_run and finish_run with work: none and status: quiet, and load nothing else.\n" +
       "- light: nothing happened, but flights are still being watched. A quick look is enough (changes_since the last run), then finish with work: light; status quiet if it found nothing.\n" +
-      "- full: a target or deal that still stands, a price that beats a booking, a fare or stay on the best options' dates that moved, a note, answer or booking, a deadline within days, a watch that isn't healthy, or a week without a full run. Do the whole run and record it with work: full, or the same reasons come back next time.\n" +
+      "- full: a target or deal that still stands, a price that beats a booking, a fare or stay on the best options' dates that moved, a note, answer or booking, a \"no\" to the best-value pick, a deadline within days, a watch that isn't healthy, or a week without a full run. Do the whole run and record it with work: full, or the same reasons come back next time.\n" +
       "A question waiting for the owner is not work.",
     inputSchema: { type: "object", properties: { trip: tripArg } },
     readOnly: true,
@@ -1060,7 +1060,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   {
     name: "agency_context",
     description:
-      "Start here in every agent run that has something to do (trip lead, specialists, weekly review, debrief); a scheduled run asks agency_work first. The trip carries the same work field (none, light or full) with work_reasons: on none, finish quiet right away. One call returns what the run needs: the trip, its notebook paths (brief.md and journal.md in the trip's folder: read and update them), when each role last ran (pass that time to changes_since), recent runs' summaries, open findings, open questions, answers the owner gave that aren't folded into the brief yet, notes the owner left for the team, the best-value picks, watch health problems, and the team's usage this week. Leave trip out for the whole agency (the weekly review).",
+      "Start here in every agent run that has something to do (trip lead, specialists, weekly review, debrief); a scheduled run asks agency_work first. The trip carries the same work field (none, light or full) with work_reasons: on none, finish quiet right away. One call returns what the run needs: the trip, its notebook paths (brief.md and journal.md in the trip's folder: read and update them), when each role last ran (pass that time to changes_since), recent runs' summaries, open findings, open questions, answers the owner gave that aren't folded into the brief yet, notes the owner left for the team, the best-value picks (turned_down_by: who has said no to that hotel since; choose another with set_pick), watch health problems, and the team's usage this week. Leave trip out for the whole agency (the weekly review).",
     inputSchema: { type: "object", properties: { trip: tripArg } },
     readOnly: true,
     async run({ deps }, args) {
