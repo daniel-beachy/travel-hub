@@ -41,6 +41,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 06:06 UTC | lock | B10
 2026-12-28 06:09 UTC | done | B10 | Each hotel keeps a price for every check-in and check-out pair; ranked stays and trip_overview use the price and rating of their own nights. The table says how many nights each column is for (what that day's best trip uses), and a tapped price lists the other lengths. trip_overview's hotel prices are now keyed check_in|check_out. The core tests failed on the old code. Hotel table seen at 1440 px light, 1024 px dark and 375 px light. Subagents: none
 2026-12-28 06:09 UTC | lock | B11
+2026-12-28 06:13 UTC | done | B11 | Days that are over are skipped and leave the ranking; when none are left the watch goes off and says why, on Watches, Health and in the tools. February 30 is refused. A flight may land one calendar day before it leaves, and the plan counts the night that happens twice. Also: fewer days left no longer looks like a breaking price source (migration watch:0008). 4 of 6 tests failed on the old code; the others are guards. Watches and Health seen with made-up past dates at 1440, 1024 and 375 px, light and dark. Not covered: a hotel stay that starts the day before the arrival window, after a flight that lands the calendar day before. Subagents: none
+2026-12-28 06:13 UTC | lock | B12
 
 ## For the owner
 
