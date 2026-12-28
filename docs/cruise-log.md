@@ -23,6 +23,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 04:15 UTC | done | T4 | The demo has a team: 100-odd runs over eight weeks, findings, questions, notes with replies, a brief and journal per trip, research notes, and one health warning (a flight search that stopped answering). Every price in them is read from the hub on the day it "happens"; 5 new tests hold them to the prices and bookings. Also fixed on the real pages: "4 opens", wrapped dates in Coming up, trip tabs 2 px too wide on a phone. CI green. Desk, Health, Team and Plan pages opened at 1440, 1024 and 375 px, light and dark; about half of those screenshots looked at, all checked for overflow. Next is T5. Subagents: none
 2026-12-28 04:15 UTC | lock | T5
 2026-12-28 04:20 UTC | done | T5 | Price checks and links to outside sites are off in the demo and say so; Setup says what each part does; a line on every page says it is made up and links to the code and More projects. check:demo now presses every button (824) and tries every menu at 1440 and 375 px, checks where links lead, and walks through ten things a visitor can change: no errors, twice in a row. CI green. The Pages workflow is there but starts only by hand and has not run: T6 should look at the pages, then add the push trigger. Looked at Setup, trip, watch, trips and bookings pages in a mix of widths and themes; the guide only opened by the script. check:demo is not part of CI (it needs Playwright). Subagents: none
+2026-12-28 05:06 UTC | lock | T6
 
 ## For the owner
 
