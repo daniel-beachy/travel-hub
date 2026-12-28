@@ -24,10 +24,11 @@ export interface WatchFreshness extends Freshness {
 /**
  * Which of a watch's prices still stand. A hotel search lists what's on offer; a fare has a search of its own.
  * A day that was over at the latest check has no price; a trip that's done keeps the prices it was last checked at.
+ * `at`: as it stood at an earlier time.
  */
-export async function watchFreshness(db: SqlDriver, watch: Watch): Promise<WatchFreshness> {
-  const fresh = await priceFreshness(db, watch, { listings: watch.kind === "stay" });
-  const checkedOn = watch.last_checked_at ? dayAt(new Date(watch.last_checked_at)) : "";
+export async function watchFreshness(db: SqlDriver, watch: Watch, at?: string): Promise<WatchFreshness> {
+  const fresh = await priceFreshness(db, watch, { listings: watch.kind === "stay", at });
+  const checkedOn = fresh.checked_at ? dayAt(new Date(fresh.checked_at)) : "";
   const past = (date: string) => date < checkedOn;
   const startOf = (series: string) => (watch.kind === "stay" ? parseStaySeries(series)?.check_in : parseFlightSeries(series)?.date) ?? null;
   return {

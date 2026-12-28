@@ -6,7 +6,7 @@ import { brief, briefDeal, hotelCard } from "./present.ts";
 import { type FlightDetail, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
 import { storedOptions } from "./ranking.ts";
-import { rateWatch } from "./ratings.ts";
+import { rateWatch, watchFreshness } from "./ratings.ts";
 import { getTrip, legLayoverLimit, legTimes, listTrips, type Trip, tripOwner } from "./trips.ts";
 
 export interface ChangeItem {
@@ -60,7 +60,7 @@ export interface TripChanges {
   moves: ChangeItem[];
   /** Hotels and dates first priced after `since`. */
   new: ChangeItem[];
-  /** Priced at `since`, not offered (or not in Google's latest results) now. */
+  /** Still offered at the last check up to `since`, not offered (or not in Google's latest results) now. Listed once, when it goes. */
   gone: ChangeItem[];
   /** Cheapest current deals by how far they sit under their usual price, any hotel or fare. */
   top_deals: ChangeItem[];
@@ -158,18 +158,19 @@ async function watchChanges(
 ): Promise<Item[]> {
   const before = new Map(
     (
-      await db.all<{ series: string; price_cents: number | null }>(
-        `SELECT o.series, o.price_cents FROM observations o
+      await db.all<{ series: string; price_cents: number | null; at: string }>(
+        `SELECT o.series, o.price_cents, b.at FROM observations o
          JOIN (SELECT series, MAX(observed_at) AS at FROM observations WHERE watch_id = ? AND observed_at <= ? AND observed_at >= ? GROUP BY series) b
            ON b.series = o.series AND b.at = o.observed_at
          WHERE o.watch_id = ?`,
         [w.id, since, w.prices_from ?? "", w.id],
       )
-    ).map((r) => [r.series, r.price_cents]),
+    ).map((r) => [r.series, r]),
   );
   const minBefore = new Map(
     (await db.all<{ series: string; low: number | null }>("SELECT series, MIN(price_cents) AS low FROM observations WHERE watch_id = ? AND observed_at <= ? AND observed_at >= ? GROUP BY series", [w.id, since, w.prices_from ?? ""])).map((r) => [r.series, r.low]),
   );
+  const then = await watchFreshness(db, w, since);
   const rated = await rateWatch(db, w, trip.spec.travelers, now);
   const items: Item[] = [];
   const stayId = /\/stay:([^/]+)$/.exec(w.owner_ref ?? "")?.[1];
@@ -179,7 +180,11 @@ async function watchChanges(
   for (const r of rated.rows) {
     const current = rated.fresh.current(r);
     const price = current ? r.last_price_cents : null;
-    const b = before.has(r.series) ? (before.get(r.series) ?? null) : null;
+    const was = before.get(r.series);
+    // A price that had already gone by then isn't news now, unless it's back.
+    const b = was && (price !== null || then.current({ series: r.series, last_seen_at: was.at })) ? was.price_cents : null;
+    const day = parseFlightSeries(r.series)?.date ?? parseStaySeries(r.series)?.check_in;
+    if (price === null && day && rated.fresh.past(day)) continue; // its day came, which isn't a change in what's offered
     if (r.last_seen_at < since && b === price) continue; // untouched since
     const low = minBefore.get(r.series) ?? null;
     const base: Item = {
