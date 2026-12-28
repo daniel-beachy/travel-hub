@@ -72,6 +72,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 09:20 UTC | done | T8 | Published (CI and Demo green; both pages opened from the list on the live demo at 1440 and 375 px, and listed on the northern trip). "Four places to sleep in Chania" (a drawn map, a picture per hotel, wishes that fade hotels, where the money goes) and "Three ways to see the northern lights" (a sky that changes with the clouds). Single files, pictures in SVG; hotel prices are read from the hub, tour prices are invented. A new test checks prices, totals and that nothing loads from outside; check:demo opens and uses both. Seen at 1440, 1024 and 375 px; Chania light and dark, the lights page is dark in both. CI had failed on the T7 merge: building the demo passed the 10-second limit for test setup, now 20 like the tests. Next is T9. Subagents: none
 2026-12-28 09:20 UTC | lock | T9
 2026-12-28 09:24 UTC | done | T9 | docs/drafts/activities.md, words only: an ideas shelf, days that code checks, data model, 11 rows of sources each tried from the cloud, three rough screens, six questions with suggested answers. Overpass (cut off, and a mirror overloaded), Wikimedia's live APIs (429) and Open-Meteo's forecast (daily limit) couldn't be used from the cloud; Wikivoyage's dump could, and was counted. About two pages. Subagents: none
+2026-12-28 09:24 UTC | lock | T10
 
 ## For the owner
 
