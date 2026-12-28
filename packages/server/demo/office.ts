@@ -10,6 +10,7 @@ import {
   type FindingInput,
   getTrip,
   handleNote,
+  hotelProfiles,
   loadRankInputs,
   markPacking,
   type RankedTrip,
@@ -31,6 +32,7 @@ import {
 import { formatMoney, listWatches } from "@travel-hub/watch";
 import type { NotebookFiles } from "../../web/src/demo/notebook.ts";
 import { chance, hotelKey as key } from "./google.ts";
+import { type HotelOption, hotelsPage, lightsPage } from "./presentations.ts";
 
 /**
  * The agency's office in the demo: what a made-up team of agents did on the made-up trips, day by day.
@@ -85,6 +87,12 @@ export function office(deps: Deps, trips: { crete: Trip; north: Trip; breton: Tr
     notebook[trip.slug]![path] = { text, modified: deps.now().toISOString() };
   };
 
+  /** A page to look at, with the few words the hub lists it by. */
+  const present = (trip: Trip, dir: string, title: string, summary: string, html: string) => {
+    write(trip, `${dir}/index.html`, html);
+    write(trip, `${dir}/README.md`, `# ${title}\n\n${summary}\n`);
+  };
+
   // ---- runs ----
   interface Session {
     role: Role;
@@ -128,6 +136,37 @@ export function office(deps: Deps, trips: { crete: Trip; north: Trip; breton: Tr
     const nightly = s.hotel.nightly_cents;
     if (g?.kind !== "vs_usual" || nightly === null) throw new Error(`Google gives no usual price for ${s.hotel.name}`);
     return { nightly, usual: g.usual_cents, pct: g.pct_below_usual, save: Math.round((g.usual_cents - nightly) / 100) * 100 * s.nights };
+  };
+
+  /** The four hotels side by side, each with its cheapest whole trip as it stands. */
+  const hotelPages = async () => {
+    const names: HotelOption["name"][] = ["Olive Comet Resort", "Harbour Thimble House", "Salt Button Hotel", "Tortoise Moon Apartments"];
+    const profiles = await hotelProfiles(db, names.map(key));
+    const trips = await Promise.all(names.map((name) => best(crete, at(key(name)))));
+    const [out, , home] = trips[0]!.legs;
+    const same = (r: RankedTrip) => r.legs.map((l) => `${l.date}${l.from}${l.to}`).join();
+    if (trips.some((r) => same(r) !== same(trips[0]!))) throw new Error("The presentation says all four hotels go with the same flights, and they don't");
+    const lemon = await best(crete, at(key("The Lemon Astronomer")));
+    if (trips.some((r) => r.total_cents >= lemon.total_cents)) throw new Error("The presentation says The Lemon Astronomer costs the most, and it doesn't");
+    return hotelsPage({
+      day: dayMonth(date(deps.now().toISOString())),
+      dates: `${dayMonth(out!.date)} to ${dayMonth(home!.date)}`,
+      nights: nights(trips[0]!),
+      usd: (c) => usd(c),
+      hotels: names.map((name, i) => {
+        const { total_cents, breakdown: b, stays } = trips[i]!;
+        return {
+          name,
+          total: usd(total_cents),
+          nightly: usd(stays[0]!.hotel.nightly_cents),
+          travel_cents: b.fares + b.bags + b.ground + b.home,
+          hotel_cents: b.stays + b.taxes,
+          food_cents: b.food,
+          verdicts: (profiles.get(key(name))?.feedback ?? []).map((f) => ({ who: f.who, verdict: { love: "loves it", like: "likes it", maybe: "maybe", no: "no" }[f.verdict], note: f.note })),
+        };
+      }),
+      left_out: [`The Lemon Astronomer has a rooftop pool, and Maya likes it. It makes the whole trip ${usd(lemon.total_cents)}, the most on the shortlist.`, "Sparrow Windmill Bay is out: Theo said no because of the thin walls."],
+    });
   };
 
   // ---- findings that later runs keep up to date ----
@@ -297,6 +336,8 @@ Fly from Chania and sleep an hour longer.`,
       acts: [["2031-01-16T16:15:00.000Z", async (run_id) => {
         await raise({ key: "activity:north:lights", trip: north.id, kind: "activity", title: "Northern lights by minibus on March 10", action: "Book two seats", priority: "normal", run_id, detail: "Made-up Night Tours drive to wherever the sky is clear and lend warm suits. **$324 for two**, free to cancel until March 8." });
         await raise({ key: "activity:north:dogs", trip: north.id, kind: "activity", title: "Dog sledding on March 12", action: "Book two places", priority: "normal", run_id, detail: "Made-up Sled Co., small groups, and you drive the team yourselves. **$390 for two** with lunch by the fire." });
+        present(north, "lights", "Three ways to see the northern lights", "A minibus that chases clear sky, a boat on the fjord, or the hill behind town, and what each does on a cloudy night.", lightsPage({ day: "January 16", prices: { minibus: "$324", boat: "$290", hill: "$26" } }));
+        log(north, "Compared three ways to see the lights in a presentation. The minibus is the pick, because it can drive to a clear sky.");
       }]],
       summary: "Found a small minibus for the northern lights and a dog sledding morning that leave three days open.",
     }),
@@ -408,9 +449,10 @@ Fly from Chania and sleep an hour longer.`,
           if (r) rows.push(`| ${r.stays[0]!.hotel.name} | ${r.stays[0]!.meals === "all_inclusive" ? "Everything" : r.stays[0]!.meals === "breakfast" ? "Breakfast" : "None"} | ${usd(r.stays[0]!.hotel.nightly_cents)} | ${usd(r.total_cents)} |`);
         }
         write(crete, "research/hotels.md", `# Hotels in and around Chania\n\nThe shortlist on February 10, each with the cheapest flights that fit. The whole trip counts tax, rides, bags, and $125 a day for food where it isn't included.\n\n| Hotel | Meals | A night | Whole trip for two |\n|---|---|---|---|\n${rows.join("\n")}\n\nSparrow Windmill Bay is out: Theo said no because of the thin walls.\n`);
-        log(crete, "Picked **Olive Comet Resort** as the best value: with meals included it costs less than the old-town hotels once dinners are added.");
+        present(crete, "hotels", "Four places to sleep in Chania", "The four hotels that fit the brief, on the same flights: what each is like, and what the whole trip comes to.", await hotelPages());
+        log(crete, "Picked **Olive Comet Resort** as the best value: with meals included it costs less than the old-town hotels once dinners are added. The four best are side by side in a presentation.");
       }]],
-      summary: "Olive Comet Resort is the best value at its sale price: everything included, and the pool and tennis Theo wants. Harbour Thimble House comes second.",
+      summary: "Olive Comet Resort is the best value at its sale price: everything included, and the pool and tennis Theo wants. Harbour Thimble House comes second. Made a presentation to compare the four.",
     }),
     ...session({
       role: "deals", trip: crete, from: "2031-02-10T15:40:00.000Z", to: "2031-02-10T15:52:00.000Z", trigger: "trip lead",
