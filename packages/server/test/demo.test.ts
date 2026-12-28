@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ALL_MIGRATIONS, tripOverview } from "@travel-hub/core";
+import { ALL_MIGRATIONS, agencyDesk, allWork, hubHealth, listFindings, listQuestions, listRuns, runUsage, tripNotebook, tripOverview, usageSummary } from "@travel-hub/core";
 import { listAlerts, migrate } from "@travel-hub/watch";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { memoryNotebook } from "../../web/src/demo/notebook.ts";
 import { AS_OF, buildWorld, type DemoWorld, START } from "../demo/world.ts";
 import { type NodeDatabase, openNodeDatabase } from "../src/nodeDriver.ts";
 
@@ -24,10 +25,11 @@ describe("the demo's trips", () => {
 
   it("come out the same every time, and small", async () => {
     const again = await make();
-    for (const table of ["trips", "observations", "series", "alerts", "bookings", "hotel_profiles", "hotel_picks"]) {
+    for (const table of ["trips", "observations", "series", "alerts", "bookings", "hotel_profiles", "hotel_picks", "checks", "agent_runs", "findings", "questions", "team_notes"]) {
       const rows = `SELECT * FROM ${table} ORDER BY rowid`;
       expect(await again.db.driver.all(rows), table).toEqual(await db.driver.all(rows));
     }
+    expect(again.world.notebook).toEqual(world.notebook);
     again.db.close();
     const dir = mkdtempSync(join(tmpdir(), "th-demo-"));
     await db.driver.run("VACUUM INTO ?", [join(dir, "demo.sqlite")]);
@@ -65,5 +67,97 @@ describe("the demo's trips", () => {
     expect(o.trip.status).toBe("done");
     expect(o.plan.checks).toEqual([]);
     expect(o.ranking.options[0]!.total_cents).toBeGreaterThan(0);
+  });
+
+  // ---- the agency's office ----
+
+  /** The dollar amounts in a text. */
+  const amounts = (text: string) => [...text.matchAll(/\$([\d,]+)/g)].map((m) => Number(m[1]!.replaceAll(",", "")) * 100);
+  const office = () => ({ db: db.driver, now, notebook: memoryNotebook(world.notebook) });
+
+  it("have a team that has been at work, with things for the owners to decide", async () => {
+    const desk = await agencyDesk(office());
+    expect(desk.needs.map((n) => (n.type === "finding" ? n.finding.kind : "question")).sort()).toEqual(["deal", "logistics", "question", "question"]);
+    expect(desk.needs[0]!.type).toBe("finding");
+    expect(desk.trips.map((t) => [t.slug, t.has_brief, !!t.last_lead_run?.summary])).toEqual([["northern-lights", true, true], ["athens-and-crete", true, true]]);
+    expect(desk.deadlines.map((d) => d.date)).toEqual(["2031-02-16", "2031-02-22", "2031-03-07"]);
+    // One note is still waiting; the other this week has its reply.
+    expect(desk.notes.map((n) => !!n.reply)).toEqual([false, true]);
+    expect(desk.usage.pct).toBeGreaterThan(3);
+    expect(desk.usage.pct).toBeLessThan(20);
+    for (const f of await listFindings(db.driver, now(), { all: true, limit: 500 })) expect(f.run_id, f.key).not.toBeNull();
+  });
+
+  it("have runs that were each finished, on time, and measured", async () => {
+    const runs = await listRuns(db.driver, { limit: 1000 });
+    expect(runs.length).toBeGreaterThan(80);
+    for (const r of runs) {
+      expect(r.finished_at! > r.started_at && r.finished_at! < AS_OF, `${r.role} ${r.started_at}`).toBe(true);
+      expect(runUsage(r), `${r.role} ${r.started_at}`).not.toBeNull();
+      expect(r.usage_end_pct).toBeLessThan(100);
+      expect(r.summary).toBeTruthy();
+    }
+    expect(new Set(runs.map((r) => r.role)).size).toBeGreaterThanOrEqual(7);
+    expect((await usageSummary(db.driver, now())).runs).toBeGreaterThan(5);
+  });
+
+  it("have exactly one health warning: a flight search that stopped answering", async () => {
+    const health = await hubHealth(office());
+    expect([health.summary.warn, health.summary.bad]).toEqual([1, 0]);
+    expect(health.watches.filter((w) => w.level === "warn").map((w) => w.reasons)).toEqual([["1 search failed in the last check, and some have in each of the last 3"]]);
+    const home = (await tripOverview(office(), world.trips.crete.id)).legs[2]!;
+    expect(home.fares.filter((f) => f.older_seen_at).map((f) => f.series)).toEqual(["HER-MKE-2031-05-24"]);
+    expect((await allWork(office())).map((w) => [w.trip.slug, w.work])).toEqual(expect.arrayContaining([["athens-and-crete", "full"], ["northern-lights", "none"], ["cape-breton-in-the-fall", "none"]]));
+  });
+
+  it("have findings, notes and a brief that say what the prices and bookings say", async () => {
+    const o = await tripOverview(office(), world.trips.crete.id);
+    const open = await listFindings(db.driver, now(), { trip_id: o.trip.id });
+    const get = (key: string) => open.find((f) => f.key === key)!;
+
+    // The hotel on sale is the team's pick, and the finding quotes today's best trips with it.
+    const olive = get("deal:crete:olive-comet");
+    const pick = o.tiers.find((t) => t.id === "pick")!.best!;
+    expect(pick.stays[0]!.hotel.name).toBe("Olive Comet Resort");
+    expect(olive.title).toContain(`${pick.stays[0]!.hotel.deal_pct}%`);
+    expect(amounts(olive.detail!)).toEqual(expect.arrayContaining([pick.total_cents, pick.stays[0]!.hotel.nightly_cents, o.trip.best_total_cents]));
+    // Two people looking at a budget of $6,000.
+    expect(world.notebook[o.trip.slug]!["brief.md"]!.text).toContain("$6,000");
+    expect(pick.total_cents).toBeLessThan(600_000);
+
+    // The cheap flight from Heraklion is today's fare, and really does save nothing.
+    const flight = get("deal:crete:heraklion-home");
+    expect(amounts(flight.title)).toEqual([o.legs[2]!.fares.find((f) => f.series === "HER-ORD-2031-05-22")!.price_cents]);
+    const totals = [...flight.detail!.matchAll(/\*\*\$([\d,]+)\*\*/g)].map((m) => Number(m[1]!.replace(",", "")));
+    expect(totals).toHaveLength(2);
+    expect(totals[0]! - totals[1]!).toBeGreaterThanOrEqual(0);
+
+    // The outings the team found are booked at the prices it gave, and the hotel's last free day is the booking's.
+    const north = await tripOverview(office(), world.trips.north.id);
+    const found = await listFindings(db.driver, now(), { trip_id: north.trip.id, all: true });
+    for (const [key, title] of [["activity:north:lights", "Northern lights by minibus"], ["activity:north:dogs", "Dog sledding"]] as const) {
+      const b = north.plan.bookings.find((x) => x.title === title)!;
+      const f = found.find((x) => x.key === key)!;
+      expect(f.status).toBe("done");
+      expect(amounts(f.detail!)).toEqual([b.price_cents]);
+    }
+    const cancel = found.find((f) => f.key === "deadline:north:hotel-cancel")!;
+    const hotel = north.plan.bookings.find((x) => x.kind === "stay")!;
+    expect(cancel.due_on).toBe(hotel.refundable_until);
+    expect(amounts(cancel.detail!)).toEqual([hotel.trip_price_cents]);
+
+    // Every answer was used, and what's still open is about a day nobody has settled.
+    expect(await listQuestions(db.driver, { status: "unused" })).toEqual([]);
+    expect((await listQuestions(db.driver)).map((q) => q.trip_id).sort()).toEqual([o.trip.id, north.trip.id].sort());
+  });
+
+  it("have a notebook for every trip, never written after the demo's day", async () => {
+    for (const trip of Object.values(world.trips)) {
+      const nb = await tripNotebook(memoryNotebook(world.notebook), trip);
+      expect(nb.brief, trip.slug).toMatch(/^# /);
+      expect(nb.journal, trip.slug).toMatch(/## 20\d\d-\d\d-\d\d/);
+      for (const f of Object.values(world.notebook[trip.slug]!)) expect(f.modified < AS_OF).toBe(true);
+    }
+    expect((await tripNotebook(memoryNotebook(world.notebook), world.trips.crete)).research.map((r) => r.title)).toEqual(["Days on Crete", "Hotels in and around Chania"]);
   });
 });
