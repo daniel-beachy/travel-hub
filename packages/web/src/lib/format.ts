@@ -1,3 +1,5 @@
+import { nowMs } from "./clock.ts";
+
 const whole = new Map<string, Intl.NumberFormat>();
 
 /** $1,234, or €1,234 or SEK 1,234 for another currency (travel prices read best without cents). */
@@ -50,12 +52,12 @@ export function duration(minutes: number): string {
 /** "Dec 6, 3:04 PM" */
 export function moment(iso: string): string {
   const d = new Date(iso);
-  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const sameYear = d.getFullYear() === new Date(nowMs()).getFullYear();
   return d.toLocaleString("en-US", { month: "short", day: "numeric", year: sameYear ? undefined : "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /** "5 min ago", "3 hours ago", "in 2 hours" */
-export function ago(iso: string | null | undefined, now = Date.now()): string {
+export function ago(iso: string | null | undefined, now = nowMs()): string {
   if (!iso) return "never";
   const diff = now - Date.parse(iso);
   const future = diff < 0;

@@ -495,7 +495,7 @@ export function storedOptions(d: FlightDetail): FlightOption[] {
 
 function noteOlder(inputs: RankInputs, label: string, what: "fare" | "hotel price", seen: string[], checked: string): void {
   if (!seen.length) return;
-  const oldest = seen.reduce((a, b) => (a < b ? a : b));
+  const oldest = [...seen].sort()[0]!;
   inputs.older = [...(inputs.older ?? []), { label, what, count: seen.length, hours: Math.max(1, Math.round((Date.parse(checked) - Date.parse(oldest)) / 3600_000)) }];
 }
 

@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 import { type AgentRun, api, type Finding, type Question, type TeamNote } from "../api.ts";
+import { nowMs } from "../lib/clock.ts";
 import { ago, day, money } from "../lib/format.ts";
 import { useGet, useSend } from "../lib/hooks.ts";
 import { Markdown } from "./Markdown.tsx";
@@ -32,7 +33,7 @@ const KIND_LABEL: Record<string, string> = {
 const PRIORITY_CLASS: Record<string, string> = { urgent: "border-alert text-alert", high: "border-accent text-accent", normal: "", low: "text-faint" };
 
 function inDays(date: string): number {
-  return Math.round((Date.parse(`${date}T12:00:00`) - Date.now()) / 86400_000);
+  return Math.round((Date.parse(`${date}T12:00:00`) - nowMs()) / 86400_000);
 }
 
 /** The people the team plans for (set on the Setup page), with "Both"/"Everyone" when there are several. */
@@ -66,7 +67,7 @@ export function dueText(date: string): string {
 export function FindingCard({ f, trip }: { f: Finding; trip?: { slug: string; name: string } | null }) {
   const [open, setOpen] = useState(false);
   const send = useSend((body: { status: string; snoozed_until?: string }) => api(`/api/findings/${f.id}`, body, "PATCH"));
-  const week = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+  const week = new Date(nowMs() + 7 * 86400_000).toISOString().slice(0, 10);
   return (
     <li className="px-4 py-3">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:demo": "node ../server/demo/build.ts && VITE_MODE=demo VITE_BASE=${VITE_BASE:-/travel-hub/} vite build && cp dist-demo/index.html dist-demo/404.html",
+    "dev:demo": "node ../server/demo/build.ts && VITE_MODE=demo vite",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -15,12 +17,14 @@
     "marked": "^18.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.1"
+    "react-router": "^8.5.1",
+    "sql.js": "^1.17.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^6.3.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.3.7"

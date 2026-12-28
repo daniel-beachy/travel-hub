@@ -23,8 +23,35 @@ export class ApiError extends Error {
   }
 }
 
+/** The public demo build. False, and compiled away with everything behind it, in the normal one. */
+export const DEMO = import.meta.env.VITE_MODE === "demo";
+
+// The one switch: the demo runs the same API inside the page instead of asking the server.
+const send: (path: string, init?: RequestInit) => Promise<Response> = DEMO ? async (path, init) => (await import("./demo/index.ts")).demoFetch(path, init) : (path, init) => fetch(path, init);
+
+/**
+ * Props for a link to a page the API serves (a guide, a presentation). There's no server behind the
+ * demo's links, so it builds the page and shows it in the new tab itself.
+ */
+export function docLink(path: string) {
+  const link = { href: path, target: "_blank", rel: "noreferrer" };
+  if (!DEMO) return link;
+  return {
+    ...link,
+    onClick: (e: { preventDefault(): void }) => {
+      e.preventDefault();
+      const tab = window.open("", "_blank");
+      void send(path)
+        .then((r) => r.blob())
+        .then((page) => {
+          if (tab) tab.location.href = URL.createObjectURL(page);
+        });
+    },
+  };
+}
+
 export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
-  const res = await fetch(path, {
+  const res = await send(path, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),

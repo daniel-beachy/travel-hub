@@ -16,6 +16,8 @@
     "check": "npm run lint && npm run typecheck && npm test",
     "dev": "npm run dev -w @travel-hub/web",
     "build": "npm run build -w @travel-hub/web",
+    "build:demo": "npm run build:demo -w @travel-hub/web",
+    "check:demo": "node scripts/check-demo.mjs",
     "serve": "node packages/server/bin/th.js serve",
     "prepare": "git config core.hooksPath .githooks || true"
   },

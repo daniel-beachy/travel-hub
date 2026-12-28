@@ -195,7 +195,9 @@ Saved for unattended cloud sessions. Everything here uses made-up data only; a c
 2. **A Presentations tab.** Trip pages already open a trip's presentations. Add one page that lists them all by trip, newest first, and opens each one. Add two made-up ones to the demo.
 3. **Design drafts, documents only:** activities and schedules first, then open-ended discovery ("where should we go?"). Each says what it does, its data model, free data sources checked, and the questions for the owner. No code.
 
-Needs Node 26 or newer. A Linux clone is untested: Keychain, launchd, the Python tools and the Mac app aren't needed for any of this. Fix what stops `npm ci`, `npm run check` and `npm run build` there first.
+**How the demo works (2026-12-28):** `npm run build:demo` writes made-up data from code (`packages/server/demo/build.ts`, into the git-ignored `packages/web/demo-public/`) and builds the dashboard into `packages/web/dist-demo/`. The one switch is `DEMO` in `packages/web/src/api.ts`: the demo runs `createApp` in the page on sql.js (`src/demo/`), with the trips' folders in memory and the clock starting at the data's last moment (`lib/clock.ts`; dashboard code asks `nowMs()`, never `Date.now()`). Links to pages the API serves go through `docLink`. `npm run check:demo` opens every page, allows no request beyond the demo's own files, and checks that the normal build has no demo code.
+
+Needs Node 26 or newer. A Linux clone works (2026-12-28, checked by CI): Keychain, launchd, the Python tools and the Mac app aren't needed for any of this. Fix what stops `npm ci`, `npm run check` and `npm run build` there first.
 
 **Not in this list: the interactive trip app.** The owner wants something closer to an app on the phone than the guide file. What it should do gets decided with them first, so don't design or build it unattended.
 

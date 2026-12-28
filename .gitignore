@@ -7,3 +7,5 @@ dist/
 data/
 .DS_Store
 *.log
+dist-demo/
+demo-public/

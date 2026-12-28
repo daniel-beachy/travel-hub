@@ -17,6 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - run: npm run build:demo
       # The server has to start with no data, no Keychain and no Python tools.
       - name: Serve an empty hub
         run: |
