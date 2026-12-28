@@ -85,7 +85,20 @@ describe("the demo's trips", () => {
     expect(desk.notes.map((n) => !!n.reply)).toEqual([false, true]);
     expect(desk.usage.pct).toBeGreaterThan(3);
     expect(desk.usage.pct).toBeLessThan(20);
-    for (const f of await listFindings(db.driver, now(), { all: true, limit: 500 })) expect(f.run_id, f.key).not.toBeNull();
+    // The readiness list raises its own; every other finding came from a run.
+    for (const f of (await listFindings(db.driver, now(), { all: true, limit: 500 })).filter((x) => !x.key.startsWith("readiness:"))) expect(f.run_id, f.key).not.toBeNull();
+  });
+
+  it("have a readiness list each: one flight waits for a passport, the booked trip has only small things left", async () => {
+    const list = async (id: number) => (await tripOverview(office(), id)).readiness;
+    const crete = await list(world.trips.crete.id);
+    expect(crete.flights.map((f) => [f.leg_id, f.ready_to_book])).toEqual([["out", false], ["island", false], ["home", false]]);
+    expect(crete.items.filter((i) => i.kind === "passport").map((i) => [i.title, i.status])).toEqual([["Is Theo's passport valid past Aug 24, 2031?", "open"], ["Maya's passport is valid past Aug 24, 2031", "ok"]]);
+    const north = await list(world.trips.north.id);
+    expect(north.items.map((i) => [i.key, i.status])).toEqual([["bags", "open"], ["transfer:north", "open"], ["passport:Maya", "ok"], ["passport:Theo", "ok"], ["name", "ok"], ["insurance", "ok"], ["clock", "ok"], ["entry:SCHENGEN", "not_needed"]]);
+    expect(north.items.find((i) => i.key === "clock")!.detail).toBe("Tromsø is 7 hours ahead of home, and 6 hours ahead of home by Sat Mar 15. Clocks at home go forward an hour on Sun Mar 9, while you're away.");
+    expect((await list(world.trips.breton.id)).items).toEqual([]);
+    expect([...crete.items, ...north.items].some((i) => i.soon || i.check)).toBe(false);
   });
 
   it("have runs that were each finished, on time, and measured", async () => {
