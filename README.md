@@ -50,4 +50,4 @@ npm run check    # lint, typecheck, tests
 npm run dev      # Vite on 5211, proxying /api to th serve on 5210
 ```
 
-Tests use synthetic trips and a fake price tool; nothing calls Google.
+Tests use synthetic trips and a fake price tool; nothing calls Google. The checks, the build and `npm run serve` also work on Linux, without the Keychain, the schedule and the price tools; CI runs them on every push.

@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      # The server has to start with no data, no Keychain and no Python tools.
+      - name: Serve an empty hub
+        run: |
+          export TH_DATA_DIR="$(mktemp -d)"
+          npm run serve > serve.log 2>&1 &
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:5210/api/health > /dev/null && break; sleep 0.5; done
+          curl -fsS http://127.0.0.1:5210/ | grep -q '<div id="root">'
+          for path in status trips desk watches alerts hub-health; do curl -fsS "http://127.0.0.1:5210/api/$path"; echo; done
+          cat serve.log
+          if grep -qiE 'keychain|error' serve.log; then exit 1; fi
