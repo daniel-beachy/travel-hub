@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, docLink } from "../api.ts";
 import { clock, day, dayShort, plural } from "../lib/format.ts";
 import { useMoney } from "../lib/money.ts";
+import { verdictNames } from "../lib/verdicts.ts";
 import { useGet, useSend } from "../lib/hooks.ts";
 import { ExternalIcon } from "./icons.tsx";
 import { Card, Empty } from "./Shell.tsx";
@@ -190,7 +191,7 @@ const VERDICTS: { id: Verdict; label: string }[] = [
 /** Each owner's verdict on a hotel, kept across trips. A "no" takes it out of rankings and alerts. */
 export function HotelFeedback({ hotelKey, name, profile, trip }: { hotelKey: string; name: string; profile: HotelProfile | null; trip: string }) {
   const people = useGet<{ people: string[] }>("/api/people").data?.people ?? [];
-  const names = people.length ? people : [...new Set((profile?.feedback ?? []).map((f) => f.who))];
+  const names = verdictNames(people, profile?.feedback);
   const send = useSend((body: { who: string; verdict: Verdict | null; note?: string | null }) => api(`/api/hotels/${encodeURIComponent(hotelKey)}/feedback`, { ...body, trip, name }, "PUT"));
   if (!names.length) return <p className="text-[12.5px] text-muted">Add your names on the Setup page to leave your own verdicts on hotels.</p>;
   return (
