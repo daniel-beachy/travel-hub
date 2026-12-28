@@ -61,6 +61,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 
 2026-12-28 07:06 UTC | lock | T13
 
+2026-12-28 07:22 UTC | done | T13 | Published (CI and Demo green, opened on the live demo). Bookings tab has "Ready to go?": passports, entry rules, names on tickets, insurance, rides, bags, clock changes, each with status, due date and source. Answers reopen when the trip changes; items due within 14 days become findings; flights abroad aren't ready to book until every passport is confirmed. New tools trip_readiness, answer_readiness, save_entry_rule; also in trip_plan and agency_context. Migrations travel:0007 and 0008 are taken; the next is 0009. 25 new tests. Seen at 1440, 1024 and 375 px, light and dark. Not checked: travel.state.gov, DOT and most other governments' sites refuse the cloud (403), so only the Schengen area, the UK and Canada have rules. Next is T14. Subagents: none
+
 ## For the owner
 
 - **2026-12-28, all items:** merged `claude/wip-` branches can't be deleted from the cloud (the git server answers 403). An item logged `done` is finished even if its branch still exists; delete them on GitHub's branches page.
@@ -74,3 +76,6 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 - **2026-12-28, B13:** a "no" to the team's pick counts as work once, so the next scheduled run is a full one and can choose again. To reverse: take `turnedDown` out of `core/work.ts`.
 - **2026-12-28, B12:** a shortlisted hotel that a search misses has no price unless the trip is for two, because looking a hotel up on its own can't be told the party's size. If a hotel you care about loses its price, narrow the stay's search `query`. To reverse: `LOOKUP_ADULTS` in `packages/core/src/providers/stays.ts`.
 - **2026-12-28, B10 and B14:** two answers to agents changed shape: hotel prices in `trip_overview` are keyed `check_in|check_out` instead of check-in alone, and `gone` in `changes_since` lists a price once instead of every day. Run instructions outside this repo that mention either may need a word changed.
+- **2026-12-28, T13:** the hub knows entry rules for three places, for US passports only: the Schengen area, the UK and Canada, read on official pages on 2026-12-28. Any other country says "Check this" until Claude reads its official page and records it with `save_entry_rule`; every rule asks to be read again after six months. For another passport, set `passport_country` with `set_people`.
+- **2026-12-28, T13:** after updating, trips already planned or booked may raise several findings at once (passports, insurance, tickets), because nothing has been answered yet. One tap each settles them; "Done" on the finding does the same. They don't count as work for scheduled runs. To raise fewer: `READY_SOON_DAYS` in `packages/core/src/readiness.ts` (14).
+- **2026-12-28, T13:** due dates use the hub's own margins, not official ones: passports 10 weeks before leaving, visas 60 days, forms 30, rides and bags 7. To change: `LEAD` in the same file. The 14-day insurance window comes from a comparison site and is the early end of the 14 to 21 days it names.
