@@ -47,8 +47,9 @@ export async function sendAgentPush(deps: Pick<Deps, "db" | "notifier" | "now">,
   }
 }
 
-async function recentAgentPushes(db: SqlDriver, now: Date): Promise<number> {
+/** Pushes agents caused in the last 24 hours: their own, and findings they called urgent. */
+export async function recentAgentPushes(db: SqlDriver, now: Date): Promise<number> {
   const since = new Date(now.getTime() - 86400_000).toISOString();
-  const rows = await db.all<{ n: number }>("SELECT COUNT(*) AS n FROM alerts WHERE kind = 'agent_push' AND created_at >= ? AND notified_at IS NOT NULL", [since]);
+  const rows = await db.all<{ n: number }>("SELECT COUNT(*) AS n FROM alerts WHERE kind IN ('agent_push', 'urgent_finding') AND created_at >= ? AND notified_at IS NOT NULL", [since]);
   return rows[0]?.n ?? 0;
 }

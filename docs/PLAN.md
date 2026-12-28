@@ -76,7 +76,7 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
 - **Layovers (2026-12-08):** fares with a layover over 8 hours are skipped by default. A trip or a leg can set `max_layover_hours` (null for no limit); `search_flights` takes the same option.
   - `bag_fees`: per airline code, cents per traveler per flight for what the fare leaves out (e.g. a carry-on on a basic fare).
   - `alerts`: `min_drop_cents` and `min_drop_pct` for the trip's watches.
-  - `alerts.push` (2026-12-12): `all` (default) or `important`, which records new lows and deals without pushing them; only targets, `trip_best` and failing checks reach the phone.
+  - `alerts.push` (2026-12-12): `all` (default) or `important`, which records new lows and deals without pushing them; only targets, `trip_best` and failing checks reach the phone. `urgent` (2026-12-28, `core/urgent.ts`): only an agent's own push, a finding that becomes `urgent` (pushed as `urgent_finding` when it is saved) and a check that has failed for a full day; everything else is recorded with `push_skipped`. The trip page sets it.
   - `alerts.deal_pct` (2026-12-12): how far under the usual price raises a `deal` alert (default 30; null turns deal alerts off).
   - Per stay, `food_note`; per hotel in `hotels`, also `ground` (transfer cost each way for the party, overriding the stay's) and `daily_local_cents` with `daily_local_note` (a daily cost of staying there, e.g. taxis into town).
 - `hotel_profiles` (2026-12-12): research on one hotel, shared by every trip: `key`, `name`, `profile` JSON (`offerings`, `pros`, `cons`, `bed`, `location`, `notes`, `links`). Every hotel also gets links to Google Hotels photos, Google Maps and a TripAdvisor search, so photos and reviews are a click away.

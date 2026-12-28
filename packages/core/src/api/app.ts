@@ -16,6 +16,7 @@ import type { RankOptions } from "../ranking.ts";
 import { watchFreshness } from "../ratings.ts";
 import { answerReadiness, loadReadiness, settleFinding } from "../readiness.ts";
 import { getTrip, listTrips, tripOwner } from "../trips.ts";
+import { pushMode, setPushMode } from "../urgent.ts";
 import { getWake } from "../wake.ts";
 import { allWork } from "../work.ts";
 
@@ -92,6 +93,13 @@ export function createApp(deps: AppDeps) {
   app.get("/trips/:id/plan", async (c) => {
     const trip = await getTrip(deps.db, c.req.param("id"));
     return c.json({ ...tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), today(deps)), readiness: await loadReadiness(deps, trip) });
+  });
+
+  /** What reaches the phone for this trip: all, important or urgent. */
+  app.put("/trips/:id/push", async (c) => {
+    const trip = await getTrip(deps.db, c.req.param("id"));
+    const body = (await c.req.json().catch(() => ({}))) as { push?: unknown };
+    return c.json({ push: pushMode(await setPushMode(deps.db, trip, body.push, deps.now())) });
   });
 
   /** Settle one item of the readiness list (ok, not_needed), or open it again. Items marked "check this" need rule_checked. */

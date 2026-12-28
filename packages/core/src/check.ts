@@ -8,6 +8,7 @@ import { stayProvider } from "./providers/stays.ts";
 import { syncReadinessFindings } from "./readiness.ts";
 import { tripsTouched, updateTripBest } from "./tripAlerts.ts";
 import { listTrips, settleWatches } from "./trips.ts";
+import { applyUrgentMode } from "./urgent.ts";
 import { refreshWeather } from "./weather.ts";
 
 export function providers(deps: Deps): ProviderRegistry {
@@ -22,7 +23,7 @@ export interface CheckRun extends RunResult {
   booking_alerts: Alert[];
   /** Watched pages whose prices or watched words changed (`page_change`; recorded, not pushed). */
   page_alerts: Alert[];
-  /** Watches whose last two checks came back with far fewer results than usual. */
+  /** Watches whose last two checks came back with far fewer results than usual, and on urgent-only trips those failing for a day. */
   health_alerts: Alert[];
   push: { sent: number; error?: string };
 }
@@ -64,6 +65,7 @@ async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Pro
   for (const trip of await listTrips(deps.db)) await syncReadinessFindings(deps, trip);
   // Last but the pushes: a slow weather service never holds up prices, and its errors stay with the packing list.
   for (const trip of await listTrips(deps.db)) await refreshWeather(deps, trip);
+  health_alerts.push(...(await applyUrgentMode(deps.db, deps.now())));
   const push = await sendPendingAlerts(deps.db, deps.notifier, deps.now());
   return { ...result, trip_alerts, deal_alerts, booking_alerts, page_alerts, health_alerts, push };
 }

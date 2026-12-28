@@ -13,7 +13,7 @@ import {
   setSeriesTarget,
   setTarget,
 } from "@travel-hub/watch";
-import { answerQuestion, askQuestion, FINDING_KINDS, FINDING_STATUSES, finishRun, getPeople, handleNote, PRIORITIES, ROLES, RUN_STATUSES, saveFinding, setPeople, setPick, startRun } from "../agency.ts";
+import { answerQuestion, askQuestion, FINDING_KINDS, FINDING_STATUSES, finishRun, getPeople, handleNote, PRIORITIES, ROLES, RUN_STATUSES, setPeople, setPick, startRun } from "../agency.ts";
 import { BOOKING_KINDS, type BookingInput, listBookings, paidCents, saveBooking, tripPlan } from "../bookings.ts";
 import { changesSince } from "../changes.ts";
 import { type CheckRun, checkAndNotify } from "../check.ts";
@@ -33,6 +33,7 @@ import { allWork, getWorkRules, tripWork, WORK_LEVELS } from "../work.ts";
 import { watchFreshness } from "../ratings.ts";
 import type { RankedTrip, RankOptions } from "../ranking.ts";
 import { ACTIVITIES, decidePackingProposal, loadPacking, markPacking, savePackingDebrief, setPackingFiles, setPackingOptions } from "../packing.ts";
+import { raiseFinding } from "../urgent.ts";
 import { answerReadiness, loadReadiness, settleFinding } from "../readiness.ts";
 import { DEFAULT_DEAL_PCT, getTrip, type HotelInfo, listTrips, MEALS, type Meals, saveTrip, type TripStatus, tripOwner } from "../trips.ts";
 
@@ -665,7 +666,7 @@ spec: { travelers, currency?, legs: [{ id, label, from: [airports], to: [airport
   max_layover_hours?: longest layover on any leg in hours (default 8; null for none; legs can override with their own max_layover_hours),
   home_ground?: { AIRPORT: { cents, note } }, bag_fees?: { AIRLINE: cents per traveler per flight }, bag_note?,
   gap_notes?: { LEG_ID: why nothing is priced between that leg and the next, e.g. "staying with family" }, gap_places?: { LEG_ID: place name for those nights, e.g. "Porto" },
-  alerts?: { min_drop_cents, min_drop_pct (a new low must beat both), push?: "all" (default) | "important" (only targets, whole-trip changes and failing checks reach the phone; new lows and deals are still recorded for changes_since),
+  alerts?: { min_drop_cents, min_drop_pct (a new low must beat both), push?: "all" (default) | "important" (only targets, whole-trip changes and failing checks reach the phone; new lows and deals are still recorded for changes_since) | "urgent" (only what can't wait until tomorrow morning: your own send_push, a finding with priority urgent, and a check that has failed for a full day; every price alert is still recorded),
     deal_pct?: alert when any hotel meeting the stay's filters (shortlisted or not) or any fare is this % under its usual price (default ${DEFAULT_DEAL_PCT}; null: off) },
   intervals?: { flights, stays } (minutes) }.
 Legs are one-way and in order; a stay sits between two consecutive legs. Pass the whole spec when changing it (read it from trip_overview first).`,
@@ -1257,7 +1258,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   {
     name: "save_finding",
     description:
-      "Raise or refresh something the team found: a deal worth booking, a better hotel, an activity, a logistics problem, a deadline, a risk, an idea. The key makes it raised once (e.g. 'deal:<trip>:<hotel>:<date>'); saving the same key updates it, and one the owner dismissed stays dismissed. Keys starting readiness: belong to the readiness list. Set action only when the owner should do something (book, decide, reply): those show under Needs you on the agency desk. detail is Markdown: the reasoning, numbers and sources. priority urgent only when it may vanish within a day.",
+      "Raise or refresh something the team found: a deal worth booking, a better hotel, an activity, a logistics problem, a deadline, a risk, an idea. The key makes it raised once (e.g. 'deal:<trip>:<hotel>:<date>'); saving the same key updates it, and one the owner dismissed stays dismissed. Keys starting readiness: belong to the readiness list. Set action only when the owner should do something (book, decide, reply): those show under Needs you on the agency desk. detail is Markdown: the reasoning, numbers and sources. priority urgent only when it can't wait until tomorrow morning: on a trip whose alerts.push is urgent it goes to the phone by itself (pushed: true), so don't send_push it too.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1277,7 +1278,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
     },
     readOnly: false,
     async run({ deps }, args) {
-      return saveFinding(deps.db, args, deps.now());
+      return raiseFinding(deps, args);
     },
   },
   {
