@@ -17,6 +17,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 03:21 UTC | done | T12 | New tool agency_work and a work field in agency_context: none, light or full per trip, with reasons, worked out in code. Runs record it; the Health page shows it now and on each run; th agency work shows it and changes the limits. 19 tests: each reason, its boundary, and a price that moves back. Health page seen at 1440 px light and 375 px dark. Subagents: none
 2026-12-28 03:21 UTC | lock | T2
 2026-12-28 03:23 UTC | done | T2 | npm run build:demo builds the dashboard to run the hub's own API in the page on sql.js, with an empty database for now, folders in memory and a pinned clock. npm run check:demo opened every page with no errors and no requests beyond its own files, and found no demo code in the normal build. Next is T3, the made-up trips. Subagents: none
+2026-12-28 03:25 UTC | lock | T3
 
 ## For the owner
 
