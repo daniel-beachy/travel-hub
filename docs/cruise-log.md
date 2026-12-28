@@ -38,6 +38,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 05:22 UTC | done | B16 | Findings, questions and deadlines of a done or archived trip no longer show on the desk; they come back with the trip, and items with no trip always show. The test failed on the old code. Subagents: none
 2026-12-28 05:22 UTC | lock | B21
 2026-12-28 05:24 UTC | done | B21 | 450.50 saves $450.50, $1,234.50 is read, and anything else (abc, 45,50, 0) shows an error and changes nothing; a saved target shows its cents. Unit tests for the reading, and check:demo types a good and a bad target. Not run against the old code: the function is new. Error message seen at 1440 px light and 375 px dark. Still open: B10 to B15 and B17 to B20, then T13 on. Subagents: none
+2026-12-28 06:06 UTC | lock | B10
 
 ## For the owner
 
