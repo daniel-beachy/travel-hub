@@ -1,7 +1,7 @@
-import type { AgentRun, agencyDesk, Finding, HotelPick, hubHealth, LegSpec, Notebook, Question, TeamNote, TripOverview, TripStatus, TripWork } from "@travel-hub/core";
+import type { AgentRun, agencyDesk, Finding, HotelPick, hubHealth, LegSpec, Notebook, Presentation, Question, TeamNote, TripOverview, TripPresentations, TripStatus, TripWork } from "@travel-hub/core";
 import type { Alert, SeriesRow, Watch } from "@travel-hub/watch";
 
-export type { AgentRun, Alert, Finding, HotelPick, Notebook, Question, TeamNote, TripOverview, Watch };
+export type { AgentRun, Alert, Finding, HotelPick, Notebook, Presentation, Question, TeamNote, TripOverview, TripPresentations, Watch };
 export type Desk = Awaited<ReturnType<typeof agencyDesk>>;
 export type HubHealth = Awaited<ReturnType<typeof hubHealth>> & { work: TripWork[] };
 

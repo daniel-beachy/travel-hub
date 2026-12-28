@@ -10,7 +10,12 @@ export function Trips() {
   if (isLoading || !data) return <Loading />;
   return (
     <>
-      <PageHeader title="Trips" sub="Every trip, priced door to door." />
+      <PageHeader title="Trips" sub="Every trip, priced door to door.">
+        {/* The phone's bottom bar has no room for it. */}
+        <Link className="btn md:hidden" to="/presentations">
+          Presentations
+        </Link>
+      </PageHeader>
       {data.trips.length === 0 ? (
         <Card>
           <Empty>No trips yet. Plan one with Claude in your travel folder; it saves trips here with the save_trip tool.</Empty>
