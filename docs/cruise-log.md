@@ -47,6 +47,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 06:15 UTC | lock | B13
 2026-12-28 06:17 UTC | done | B13 | A picked hotel someone said no to is no longer priced; the tier names who said no and that the team chooses again, agency_context has turned_down_by, and agency_work asks for a full run once. Removing the no brings the pick back, and a booked hotel is untouched. All 3 tests failed on the old code. Best value card seen at 1440 px light and dark and 375 px dark. Subagents: none
 2026-12-28 06:17 UTC | lock | B14
+2026-12-28 06:18 UTC | done | B14 | A hotel or fare counts as gone only if it was still on offer at the last check up to since, so it is listed once, and again if it returns and goes. Failed checks neither hide nor repeat it, and a date that simply came isn't listed. counts.series no longer includes long-gone prices. All 4 tests failed on the old code. Nothing on screen. Subagents: none
+2026-12-28 06:18 UTC | lock | B15
 
 ## For the owner
 
