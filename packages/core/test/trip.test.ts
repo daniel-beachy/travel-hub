@@ -207,6 +207,15 @@ describe("layover limit", () => {
     expect(timesOk(short, { depart_after: { HMA: "08:01" } })).toBe(false);
     expect(timesOk(short, { arrive_by: { BCH: "15:59" } })).toBe(false);
     expect(timesOk(short, { depart_after: { HMB: "12:00" } })).toBe(true);
+    // "Land by 22:00" is about the evening of the flight: after midnight is late, not early.
+    const lands = (arrive: string, arrive_by = "22:00") => timesOk({ depart: "2030-03-02T18:00", arrive, segments: [{ ...short.segments[0]!, to: "BCH" }] }, { arrive_by: { BCH: arrive_by } });
+    expect(lands("2030-03-02T21:30")).toBe(true);
+    expect(lands("2030-03-02T23:30")).toBe(false);
+    expect(lands("2030-03-03T00:30")).toBe(false);
+    expect(lands("2030-03-03T04:59")).toBe(false);
+    expect(lands("2030-03-03T07:00")).toBe(true); // a red-eye
+    expect(lands("2030-03-03T07:00", "06:30")).toBe(false);
+    expect(lands("2030-03-01T17:30")).toBe(true); // across the date line, the calendar day before
     expect(pickWithin([long, short], null, { arrive_by: { BCH: "10:00" } }).best).toBe(long);
     const s = validateSpec({ ...spec, legs: spec.legs.map((l, i) => (i === 0 ? { ...l, depart_after: { [l.from[0]!]: "09:00" } } : l)) });
     expect(legTimes(s.legs[0]!)).toEqual({ depart_after: { [s.legs[0]!.from[0]!]: "09:00" }, arrive_by: undefined });

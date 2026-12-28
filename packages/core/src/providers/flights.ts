@@ -64,15 +64,24 @@ export function layoverOk(o: Pick<FlightOption, "segments">, maxHours: number | 
 export interface LegTimes {
   /** Earliest usable departure, by departure airport. */
   depart_after?: Record<string, string>;
-  /** Latest usable landing, by arrival airport. */
+  /** Latest usable landing, by arrival airport. Landing between midnight and 05:00 counts as too late. */
   arrive_by?: Record<string, string>;
 }
 
-/** Does the flight leave late enough and land early enough? Airports without a limit always pass. */
+/** Landings after midnight and before this are the end of the day before: late, however early the clock looks. */
+const RED_EYE_FROM = "05:00";
+
+/**
+ * Does the flight leave late enough and land early enough? Airports without a limit always pass.
+ * It lands early enough on its departure date by `arrive_by`, or on a later date from 05:00 (a red-eye) by then.
+ */
 export function timesOk(o: Pick<FlightOption, "segments" | "depart" | "arrive">, times: LegTimes | undefined): boolean {
   const after = times?.depart_after?.[o.segments[0]?.from ?? ""];
   const by = times?.arrive_by?.[o.segments.at(-1)?.to ?? ""];
-  return !(after && o.depart.slice(11, 16) < after) && !(by && o.arrive.slice(11, 16) > by);
+  if (after && o.depart.slice(11, 16) < after) return false;
+  if (!by) return true;
+  const landed = o.arrive.slice(11, 16);
+  return landed <= by && (o.arrive.slice(0, 10) <= o.depart.slice(0, 10) || landed >= RED_EYE_FROM);
 }
 
 /** The cheapest option, and cheapest nonstop, among those within the layover limit and the leg's times. */
