@@ -47,7 +47,7 @@ Each was sent one or two small requests from the cloud on 2026-12-28, with Ghent
 ```
 IDEAS                          [+ Add an idea]    All | Loved | Not planned
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ Belfry and cloth hall     1.5 h · about $11 · 6 min walk from the hotel   │
+│ Belfry and cloth hall     1.5 h · about $11 · 6 min walk from the hotel  │
 │ "The view, before lunch, when it's quiet"           A: love   B: like    │
 │ Open Tue 10-18, read Dec 28                            [Put on a day ▾]  │
 ├──────────────────────────────────────────────────────────────────────────┤
