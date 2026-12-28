@@ -253,7 +253,7 @@ export function TeamTab({ slug }: { slug: string }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="grid content-start gap-4">
-        <Card title="Findings" action={data.findings.length ? plural(data.findings.length, "open") : undefined}>
+        <Card title="Findings" action={data.findings.length ? `${data.findings.length} open` : undefined}>
           {data.findings.length === 0 ? (
             <Empty>No open findings. The team's deals, ideas and problems for this trip show up here.</Empty>
           ) : (
@@ -280,7 +280,7 @@ export function TeamTab({ slug }: { slug: string }) {
             </div>
           )}
         </Card>
-        <Card title="Questions for you" action={open.length ? plural(open.length, "open") : undefined}>
+        <Card title="Questions for you" action={open.length ? `${open.length} open` : undefined}>
           {open.length === 0 && answered.length === 0 ? (
             <Empty>No questions yet. Questions from the team show up here and on the desk.</Empty>
           ) : (

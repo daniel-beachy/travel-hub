@@ -132,7 +132,7 @@ export function office(deps: Deps, trips: { crete: Trip; north: Trip; breton: Tr
     const long = await best(crete, { ...at(OLIVE), sort: "per_night" });
     const old = await best(crete, at(HARBOUR));
     const u = await usual(long);
-    const row = (r: RankedTrip) => `| ${dayMonth(r.legs[0]!.date)} to ${dayMonth(r.legs.at(-1)!.date)} | ${nights(r)} | ${usd(r.breakdown.fares + r.breakdown.bags)} | ${usd(r.breakdown.stays + r.breakdown.taxes)} | **${usd(r.total_cents)}** | ${usd(r.per_night_cents)} |`;
+    const row = (r: RankedTrip) => `| ${dayMonth(r.legs[0]!.date)} to ${dayMonth(r.legs.at(-1)!.date)} | **${usd(r.total_cents)}** | ${nights(r)} | ${usd(r.breakdown.fares + r.breakdown.bags)} | ${usd(r.breakdown.stays + r.breakdown.taxes)} |`;
     await raise({
       key: "deal:crete:olive-comet",
       trip: crete.id,
@@ -145,8 +145,8 @@ export function office(deps: Deps, trips: { crete: Trip; north: Trip; breton: Tr
       run_id,
       detail: `**${usd(u.nightly)} a night**, everything included, against about ${usd(u.usual)} usually. It dropped on February 9. We can't see when that ends, so we'd settle it this week.
 
-| Dates | Nights on Crete | Flights and bags | Hotel with tax | Whole trip for two | A night |
-|---|---|---|---|---|---|
+| Dates | Whole trip for two | Nights on Crete | Flights and bags | Hotel with tax |
+|---|---|---|---|---|
 ${row(short)}
 ${row(long)}
 
@@ -160,7 +160,7 @@ ${row(long)}
     const all = rankTrip(crete.spec, inputs, { ...at(OLIVE), sort: "total", limit: 200 }).options.filter((r) => r.legs[0]!.from === "ORD" && r.legs[2]!.to === "ORD" && r.legs[2]!.date === "2031-05-22" && r.legs[1]!.to === "CHQ");
     const her = all.find((r) => r.legs[2]!.from === "HER")!;
     const chq = all.find((r) => r.legs[2]!.from === "CHQ")!;
-    const row = (name: string, r: RankedTrip) => `| ${name} | ${usd(r.legs[2]!.fare_cents)} | ${usd(r.legs[2]!.bag_cents)} | ${usd(r.stays[0]!.transfers.find((t) => t.way === "out")!.cents)} | **${usd(r.total_cents)}** |`;
+    const row = (name: string, r: RankedTrip) => `| ${name} | **${usd(r.total_cents)}** | ${usd(r.legs[2]!.fare_cents)} | ${usd(r.legs[2]!.bag_cents)} | ${usd(r.stays[0]!.transfers.find((t) => t.way === "out")!.cents)} |`;
     await raise({
       key: "deal:crete:heraklion-home",
       trip: crete.id,
@@ -170,7 +170,7 @@ ${row(long)}
       run_id,
       detail: `It's ${Math.round(f.under)}% under its usual price, but Heraklion is 2 hours 45 from the hotel and that airline charges for bags. Both ways start and end in Chicago and fly home on May 22:
 
-| Home from | Fare | Bags | Ride to the airport | Whole trip |
+| Home from | Whole trip | Fare | Bags | Ride to the airport |
 |---|---|---|---|---|
 ${row("Heraklion", her)}
 ${row("Chania", chq)}
@@ -305,6 +305,14 @@ Fly from Chania and sleep an hour longer.`,
       summary: "Compared a car for the whole stay with two days of it. Two days is enough.",
     }),
     ...session({
+      role: "logistics", trip: north, from: "2031-02-04T15:40:00.000Z", to: "2031-02-04T15:52:00.000Z",
+      acts: [
+        ["2031-02-04T15:47:00.000Z", (run_id) => raise({ key: "logistics:north:arrival", trip: north.id, kind: "logistics", title: "You reach Hotel Polar Teacup after its kitchen closes", action: "Email the front desk and ask them to keep two plates", priority: "normal", run_id, detail: "You land at 8:45 PM on March 8. The desk is open all night, but the kitchen closes at 9." })],
+        ["2031-02-04T15:49:00.000Z", ask("second-night", north, "Want a second night out for the northern lights, in case March 10 is cloudy?", "You have one tour booked, and March 11, 13 and 14 are open.", ["Yes, look for one", "No, one night is enough", "Decide when we're there"])],
+      ],
+      summary: "Went through the week hour by hour, a month ahead. One email for you to send, and one question about the northern lights.",
+    }),
+    ...session({
       role: "deals", trip: crete, from: "2031-02-05T15:00:00.000Z", to: "2031-02-05T15:13:00.000Z", trigger: "trip lead",
       acts: [["2031-02-05T15:10:00.000Z", (run_id) => raise({ key: "deal:crete:blue-ladder", trip: crete.id, kind: "deal", title: "Blue Ladder Beach Club is about a third off, but it isn't your kind of place", priority: "low", run_id, detail: "It's cheap this week, and it's all-inclusive on the beach. Reviews keep mentioning music until midnight, and the brief says quiet nights. We left it off the shortlist." })]],
       summary: "Looked at the Blue Ladder Beach Club price. Too loud for the brief, so it stays off the shortlist.",
@@ -360,7 +368,6 @@ Fly from Chania and sleep an hour longer.`,
     "2031-01-03": { say: "One question about breakfast before we pick a hotel.", acts: [["15:12", ask("breakfast", north, "Breakfast at the hotel, or a kitchen of your own?", "The three hotels on the list differ mostly in this.", ["Breakfast", "A kitchen"])]] },
     "2031-01-04": { say: "Breakfast at the hotel, says Maya. It's in the brief.", acts: [["15:11", used("breakfast")]] },
     "2031-01-10": { say: "The hotel is booked. The flights are next." },
-    "2031-02-04": { say: "Everything is booked. One question about the northern lights, and one email for you to send.", acts: [["15:11", (run_id) => raise({ key: "logistics:north:arrival", trip: north.id, kind: "logistics", title: "You reach Hotel Polar Teacup after its kitchen closes", action: "Email the front desk and ask them to keep two plates", priority: "normal", run_id, detail: "You land at 8:45 PM on March 8. The desk is open all night, but the kitchen closes at 9." })], ["15:12", ask("second-night", north, "Want a second night out for the northern lights, in case March 10 is cloudy?", "You have one tour booked, and March 11, 13 and 14 are open.", ["Yes, look for one", "No, one night is enough", "Decide when we're there"])]] },
     "2031-02-11": { say: "Everything is booked and fits together. The hotel can be cancelled free until February 22." },
   };
   for (let t = Date.parse("2030-12-19T00:00:00Z"); t <= Date.parse("2031-02-11T00:00:00Z"); t += t < Date.parse("2031-01-10T00:00:00Z") ? DAY : t === Date.parse("2031-01-10T00:00:00Z") ? 4 * DAY : 7 * DAY)
