@@ -69,6 +69,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 09:06 UTC | lock | T7
 2026-12-28 09:10 UTC | done | T7 | New Presentations page: every trip's, archived trips' too, newest first, each opening as from its trip (GET /api/presentations). In the side menu; on a phone, a button on the Trips page. Also fixed there and on the trip page: on a phone, tapping "Open the saved copy" opened the copy on Claude. Seen with none, one and many at 1440, 1024 and 375 px, a mix of light and dark; check:demo passes. 3 new API tests. The demo has none until T8. Subagents: none
 2026-12-28 09:11 UTC | lock | T8
+2026-12-28 09:20 UTC | done | T8 | Published (CI and Demo green; both pages opened from the list on the live demo at 1440 and 375 px, and listed on the northern trip). "Four places to sleep in Chania" (a drawn map, a picture per hotel, wishes that fade hotels, where the money goes) and "Three ways to see the northern lights" (a sky that changes with the clouds). Single files, pictures in SVG; hotel prices are read from the hub, tour prices are invented. A new test checks prices, totals and that nothing loads from outside; check:demo opens and uses both. Seen at 1440, 1024 and 375 px; Chania light and dark, the lights page is dark in both. CI had failed on the T7 merge: building the demo passed the 10-second limit for test setup, now 20 like the tests. Next is T9. Subagents: none
 
 ## For the owner
 
