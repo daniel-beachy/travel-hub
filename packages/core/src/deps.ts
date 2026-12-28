@@ -1,5 +1,6 @@
 import type { Notifier, SqlDriver } from "@travel-hub/watch";
 import type { NotebookStore } from "./notebook.ts";
+import type { WeatherSource } from "./weather.ts";
 
 /** Runs one of the Python price tools and returns its parsed JSON output. */
 export interface ToolRunner {
@@ -24,6 +25,8 @@ export interface Deps {
   fetchPage?: (url: string) => Promise<string>;
   /** Trip folders (brief, journal, research) outside the repo; absent in tests and demos. */
   notebook?: NotebookStore;
+  /** Forecasts and usual weather for packing; absent in tests and in the demo's page. */
+  weather?: WeatherSource;
 }
 
 export const NAMESPACE = "travel";

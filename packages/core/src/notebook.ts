@@ -17,6 +17,11 @@ export interface NotebookStore {
   where(folder: string): string;
   /** A presentation's other file (an image, style sheet or script) as bytes, or null. Only the types in ASSET_TYPES. */
   asset?(folder: string, path: string): Promise<Uint8Array | null>;
+  /** Markdown files that belong to no trip, in the trips root itself or one folder down: the packing list, the gear list. */
+  shared?: {
+    read(path: string): Promise<string | null>;
+    where(path: string): string;
+  };
 }
 
 /** Files a presentation may load beside its page, with the content type to serve them as. */
@@ -78,6 +83,13 @@ export const safeFolder = (name: string): boolean => SAFE.test(name) && !name.in
 export function safePath(path: string): string {
   if (!SAFE.test(path) || !/\.(md|html|json)$/.test(path)) throw new InvalidInput("Only .md, .html and .json files in the trip's folder can be read");
   return path;
+}
+
+/** A Markdown file beside the trips' folders, or in one of them. */
+export function sharedPath(path: unknown): string {
+  const p = typeof path === "string" ? path.trim() : "";
+  if (!SAFE.test(p) || !p.endsWith(".md")) throw new InvalidInput("That must be a Markdown file in the trips folder or one folder down, e.g. packing.md");
+  return p;
 }
 
 function describe(path: string, text: string, size: number, modified: string): NotebookFile {

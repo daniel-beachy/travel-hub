@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ALL_MIGRATIONS, agencyDesk, allWork, hubHealth, listFindings, listQuestions, listRuns, runUsage, tripNotebook, tripOverview, usageSummary } from "@travel-hub/core";
+import { ALL_MIGRATIONS, agencyDesk, allWork, hubHealth, listFindings, listQuestions, listRuns, loadPacking, runUsage, tripNotebook, tripOverview, usageSummary } from "@travel-hub/core";
 import { listAlerts, migrate } from "@travel-hub/watch";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { memoryNotebook } from "../../web/src/demo/notebook.ts";
@@ -25,7 +25,7 @@ describe("the demo's trips", () => {
 
   it("come out the same every time, and small", async () => {
     const again = await make();
-    for (const table of ["trips", "observations", "series", "alerts", "bookings", "hotel_profiles", "hotel_picks", "checks", "agent_runs", "findings", "questions", "team_notes"]) {
+    for (const table of ["trips", "observations", "series", "alerts", "bookings", "hotel_profiles", "hotel_picks", "checks", "agent_runs", "findings", "questions", "team_notes", "trip_weather", "packing_items", "packing_trips"]) {
       const rows = `SELECT * FROM ${table} ORDER BY rowid`;
       expect(await again.db.driver.all(rows), table).toEqual(await db.driver.all(rows));
     }
@@ -99,6 +99,23 @@ describe("the demo's trips", () => {
     expect(north.items.find((i) => i.key === "clock")!.detail).toBe("Tromsø is 7 hours ahead of home, and 6 hours ahead of home by Sat Mar 15. Clocks at home go forward an hour on Sun Mar 9, while you're away.");
     expect((await list(world.trips.breton.id)).items).toEqual([]);
     expect([...crete.items, ...north.items].some((i) => i.soon || i.check)).toBe(false);
+  });
+
+  it("have a packing list each, and the finished one's debrief shows on the next cold trip", async () => {
+    const list = (trip: DemoWorld["trips"]["crete"]) => loadPacking(office(), trip);
+    const [crete, north, breton] = [await list(world.trips.crete), await list(world.trips.north), await list(world.trips.breton)];
+    const names = (p: typeof crete) => p.sections.flatMap((s) => s.items.map((i) => i.name));
+    expect([crete.files.list.found, crete.files.gear.found]).toEqual([true, true]);
+    expect(names(crete)).toEqual(expect.arrayContaining(["Swimsuit", "Sunscreen", "Passport"]));
+    expect(crete.left_out.map((i) => i.name)).toEqual(expect.arrayContaining(["Gloves", "Smart shoes"]));
+    expect(names(north)).toEqual(expect.arrayContaining(["Gloves", "Camera", "Camera charger", "Spare camera battery", "Thermos"]));
+    expect(north.left_out.map((i) => i.name)).toContain("Swimsuit");
+    // The same things are offered on both, whatever the trip.
+    expect(crete.optional.map((o) => o.key).sort()).toEqual(north.optional.map((o) => o.key).sort());
+    expect(crete.optional.length).toBeGreaterThan(8);
+    expect(crete.to_decide).toBe(crete.optional.length);
+    expect(breton).toMatchObject({ phase: "after", debrief: { unused: ["folding-stool"], missed: ["Thermos"], by: "Maya" } });
+    for (const p of [crete, north]) expect(p.weather.map((w) => [w.basis, w.source?.label])).toEqual(p.weather.map(() => ["Usual weather for these dates", "Made-up weather for this demo"]));
   });
 
   it("have runs that were each finished, on time, and measured", async () => {

@@ -1,7 +1,8 @@
-import { type BookingInput, checkAndNotify, type Deps, getTrip, saveBooking, saveTrip, setHotelFeedback, setHotelProfile, setPeople, type Trip } from "@travel-hub/core";
+import { readFileSync } from "node:fs";
+import { type BookingInput, checkAndNotify, type Deps, getTrip, markPacking, saveBooking, saveTrip, setHotelFeedback, setHotelProfile, setPeople, type Trip, type WeatherDay, type WeatherSource } from "@travel-hub/core";
 import { type SqlDriver, setSeriesTarget, listWatches } from "@travel-hub/watch";
-import type { NotebookFiles } from "../../web/src/demo/notebook.ts";
-import { type Hotel, hotelKey as key, type MadeUpWorld, madeUpGoogle } from "./google.ts";
+import { memoryNotebook, type NotebookFiles, SHARED } from "../../web/src/demo/notebook.ts";
+import { chance, type Hotel, hotelKey as key, type MadeUpWorld, madeUpGoogle } from "./google.ts";
 import { type Event, office } from "./office.ts";
 
 /**
@@ -249,6 +250,35 @@ const PROFILES: Record<string, Parameters<typeof setHotelProfile>[2]> = {
   "Hotel Polar Teacup": { name: "Hotel Polar Teacup", offerings: ["Sauna", "Harbor view", "Hot drinks all day"], pros: ["Tour buses stop outside"], cons: ["Dark rooms on the lower floors"], bed: "King", location: "On the harbor, in the center", notes: null },
 };
 
+/** Made-up weather for the demo's dates: what those days are usually like. No forecast: neither trip is close enough. */
+const CLIMATE: Record<string, { high: number; low: number; wet: number; snow?: boolean }> = {
+  Athens: { high: 25, low: 16, wet: 0.1 },
+  Chania: { high: 24, low: 16, wet: 0.08 },
+  Tromsø: { high: 0, low: -6, wet: 0.55, snow: true },
+  Baddeck: { high: 12, low: 4, wet: 0.4 },
+};
+const madeUpWeather: WeatherSource = {
+  label: "Made-up weather for this demo",
+  url: null,
+  locate: async (names) => ({ name: names[0]!, lat: 0, lon: 0 }),
+  forecast: async () => [],
+  usual: async (spot, from, to) => {
+    const c = CLIMATE[spot.name];
+    if (!c) throw new Error(`The demo has no weather for ${spot.name}`);
+    const days: WeatherDay[] = [];
+    for (let d = Date.parse(from); d <= Date.parse(to); d += 86400_000) {
+      const date = new Date(d).toISOString().slice(0, 10);
+      const drift = chance(`weather ${spot.name} ${date}`) * 3 - 1.5;
+      days.push({ date, high_c: c.high + drift, low_c: c.low + drift, wet: c.wet, snow: c.snow ?? false, kind: "usual" });
+    }
+    return days;
+  },
+};
+
+/** The owners' packing and gear lists: the same made-up examples the repo offers to copy. */
+const example = (file: string) => ({ text: readFileSync(new URL(`../../../docs/examples/${file}`, import.meta.url), "utf8"), modified: "2030-09-01T18:00:00.000Z" });
+const LISTS = { "packing.md": example("packing.md"), "gear.md": example("gear.md") };
+
 const GUIDE = `# Tromsø
 
 Tap a day for the plan. The tour's number is under Phone numbers.
@@ -293,7 +323,7 @@ export interface DemoWorld {
 export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
   let t = Date.parse("2030-09-08T14:20:00.000Z");
   const now = () => new Date(t);
-  const deps: Deps = { db, now, timeZone: DEMO_ZONE, tools: madeUpGoogle(WORLD, now), notifier: { send: async () => {} }, sleep: async () => {} };
+  const deps: Deps = { db, now, timeZone: DEMO_ZONE, tools: madeUpGoogle(WORLD, now), notifier: { send: async () => {} }, sleep: async () => {}, weather: madeUpWeather, notebook: memoryNotebook({ [SHARED]: LISTS }) };
   const at = (iso: string) => {
     t = Date.parse(iso);
   };
@@ -333,6 +363,8 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
   await book(breton, { kind: "car", title: "Small car", starts: "2030-10-04T16:15", ends: "2030-10-11T11:00", price_cents: 41200, provider: "Made-up Rentals", confirmation: "DEMO-CAR" });
   await book(breton, { kind: "activity", title: "Whale boat", starts: "2030-10-07T10:00", ends: "2030-10-07T13:00", price_cents: 15600, notes: "Dress for wind. Two pilot whales and a lot of gannets." });
   await saveTrip(db, { id_or_slug: breton.id, status: "booked" }, now());
+  at("2030-10-03T23:00:00.000Z");
+  for (const item of ["binocular", "folding-stool", "e-reader"]) await markPacking(deps, breton, item, { bring: true });
   at("2030-10-13T15:00:00.000Z");
   await setHotelFeedback(db, key("The Fiddle & Heron Inn"), { who: "Maya", verdict: "love", note: "Would go back for the porch alone.", trip: breton.slug }, now());
   await setHotelFeedback(db, key("The Fiddle & Heron Inn"), { who: "Theo", verdict: "like", note: null, trip: breton.slug }, now());
@@ -381,6 +413,7 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
   await db.run("UPDATE observations SET detail = NULL, url = NULL");
 
   const { notebook } = team;
+  notebook[SHARED] = LISTS;
   notebook[north.slug]!["guide.md"] = { text: GUIDE, modified: "2031-02-08T18:00:00.000Z" };
   return { notebook, trips: { crete: await getTrip(db, crete.id), north: await getTrip(db, north.id), breton: await getTrip(db, breton.id) } };
 }

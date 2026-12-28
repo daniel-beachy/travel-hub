@@ -4,6 +4,7 @@ import { type Booking, listBookings, tripPlan } from "./bookings.ts";
 import { addDays, daysBetween, today } from "./dates.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { tripFolder } from "./notebook.ts";
+import { loadPacking } from "./packing.ts";
 import { loadReadiness } from "./readiness.ts";
 import { listTrips, type Trip, tripOwner } from "./trips.ts";
 import { allWork, type TripWork, tripWork } from "./work.ts";
@@ -147,6 +148,12 @@ async function readinessBrief(deps: Pick<Deps, "db" | "now" | "timeZone">, trip:
   };
 }
 
+/** In an agent's words: is there a list, what's undecided, and has the debrief been asked for after the trip? */
+async function packingBrief(deps: Pick<Deps, "db" | "now" | "timeZone" | "notebook">, trip: Trip) {
+  const p = await loadPacking(deps, trip);
+  return { list_found: p.files.list.found, to_pack: p.to_pack, packed: p.packed, to_decide: p.to_decide, debrief: p.phase === "before" ? null : p.debrief ? "done" : "not asked yet" };
+}
+
 const workOf = (w: TripWork) => ({ work: w.work, work_reasons: w.reasons, last_full_run_at: w.last_full_run_at });
 
 export async function agencyContext(deps: Pick<Deps, "db" | "now" | "timeZone" | "notebook">, trip: Trip | null) {
@@ -175,6 +182,7 @@ export async function agencyContext(deps: Pick<Deps, "db" | "now" | "timeZone" |
     picks: trip ? await tripPicks(deps.db, trip.id) : [],
     plan: trip ? planBrief(trip, await listBookings(deps.db, trip.id), today(deps)) : null,
     readiness: trip ? await readinessBrief(deps, trip) : null,
+    packing: trip ? await packingBrief(deps, trip) : null,
     health: watchIssues,
     usage_this_week: await usageSummary(deps.db, now),
   };

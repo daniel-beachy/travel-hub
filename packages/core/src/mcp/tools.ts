@@ -32,6 +32,7 @@ import { sendAgentPush } from "../push.ts";
 import { allWork, getWorkRules, tripWork, WORK_LEVELS } from "../work.ts";
 import { watchFreshness } from "../ratings.ts";
 import type { RankedTrip, RankOptions } from "../ranking.ts";
+import { ACTIVITIES, decidePackingProposal, loadPacking, markPacking, savePackingDebrief, setPackingFiles, setPackingOptions } from "../packing.ts";
 import { answerReadiness, loadReadiness, settleFinding } from "../readiness.ts";
 import { DEFAULT_DEAL_PCT, getTrip, type HotelInfo, listTrips, MEALS, type Meals, saveTrip, type TripStatus, tripOwner } from "../trips.ts";
 
@@ -900,6 +901,83 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
     },
   },
   {
+    name: "trip_packing",
+    description:
+      "What to pack for a trip, worked out in code from the owner's own packing list and gear list (Markdown files in the trips folder, theirs to edit: never change them), the nights, the countries, what the trip is for, the bags and the weather. weather says whether it's a forecast or what those dates usually bring. sections: the list, each item with a number and a reason when it isn't obvious. optional: \"Want to bring these?\", every optional thing they own, on every trip; always show all of them, the ones that suit the trip first, and never leave one out because it seems unlikely. left_out: what this trip doesn't seem to need, and why. notes: problems beside an item; check: true means nobody has looked it up for this trip, so look it up or say so. ask: it went unused on the last three trips like this one, so ask, don't drop it. proposals: changes to suggest for their file. " +
+      "After the trip (phase after) debrief is null until they've been asked: see packing_debrief.",
+    inputSchema: { type: "object", properties: { trip: tripArg }, required: ["trip"] },
+    readOnly: true,
+    async run({ deps }, args) {
+      const trip = await getTrip(deps.db, str(args, "trip", true));
+      return { trip: { id: trip.id, slug: trip.slug, name: trip.name }, ...(await loadPacking(deps, trip)) };
+    },
+  },
+  {
+    name: "update_packing",
+    description:
+      "Change a trip's packing list the way the owner asked: tick what's in the bag (packed), take or decline an item (bring true or false, null to ask again), add something of theirs (a new name with bring: true), or set how the trip is packed for (bags, laundry, activities; null goes back to what the hub works out). Only what they told you. Their files aren't touched.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        trip: tripArg,
+        items: { type: "array", items: { type: "object", properties: { item: { type: "string", description: "A key or name from trip_packing, or a new name" }, bring: { type: ["boolean", "null"] }, packed: { type: "boolean" } }, required: ["item"] } },
+        bags: { type: ["string", "null"], enum: ["carry_on", "checked", null], description: "carry_on: nobody checks a bag" },
+        laundry: { type: ["boolean", "null"], description: "true: they'll wash clothes on the way, so fewer are packed" },
+        activities: { type: ["array", "null"], items: { type: "string", enum: [...ACTIVITIES] }, description: "What the trip is for; replaces the hub's guess" },
+      },
+      required: ["trip"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      const trip = await getTrip(deps.db, str(args, "trip", true));
+      const items = args.items ?? [];
+      if (!Array.isArray(items)) throw new InvalidInput("items must be a list of { item, bring?, packed? }");
+      if (["bags", "laundry", "activities"].some((k) => args[k] !== undefined)) await setPackingOptions(deps, trip, args);
+      for (const i of items as { item?: unknown; bring?: unknown; packed?: unknown }[]) await markPacking(deps, trip, i?.item, i ?? {});
+      return loadPacking(deps, trip);
+    },
+  },
+  {
+    name: "packing_debrief",
+    description:
+      "Record the two packing answers after a trip; part of every debrief run. Ask both, briefly: what did you bring and not use (unused, out of trip_packing's brought), and what did you wish you had (missed, in their words)? Empty lists mean they said nothing. A missed item goes on the lists of trips like this one; one that goes unused on three such trips is asked about, never dropped. Saving again replaces the answers.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        trip: tripArg,
+        unused: { type: "array", items: { type: "string" }, description: "Keys or names from brought" },
+        missed: { type: "array", items: { type: "string" }, description: "Short names, e.g. 'Thermos'" },
+        by: { type: "string", description: "Who said so, by first name" },
+      },
+      required: ["trip", "unused", "missed"],
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      return savePackingDebrief(deps, await getTrip(deps.db, str(args, "trip", true)), args);
+    },
+  },
+  {
+    name: "packing_setup",
+    description:
+      "Say which Markdown files in the trips folder are the owner's packing list and gear list (default packing.md and gear.md; docs/PACKING.md in the hub's repo has the format, docs/examples an example), or record their answer to a proposal from trip_packing. An agreed proposal changes the hub's lists at once; the file is theirs to edit, so tell them the edit. Never agree for them.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        list: { type: "string", description: "e.g. packing.md or lists/packing.md" },
+        gear: { type: "string" },
+        proposal: { type: "string", description: "A proposal's key, e.g. add:thermos" },
+        decision: { type: ["string", "null"], enum: ["agreed", "declined", null], description: "Their answer; null asks again" },
+      },
+    },
+    readOnly: false,
+    async run({ deps }, args) {
+      const proposal = args.proposal === undefined ? null : await decidePackingProposal(deps.db, args.proposal, args.decision, deps.now());
+      const files = await setPackingFiles(deps.db, args);
+      const found = async (path: string) => ({ path: deps.notebook?.shared?.where(path) ?? path, found: ((await deps.notebook?.shared?.read(path)) ?? null) !== null });
+      return { proposal, list: await found(files.list), gear: await found(files.gear) };
+    },
+  },
+  {
     name: "save_hotel_feedback",
     description:
       "Save one owner's verdict on a hotel (love, like, maybe, no) with an optional note in their words, e.g. from a presentation's votes or something they said. One verdict per person, kept on the hotel across trips, apart from your own pros and cons; a new one replaces their old one, verdict null removes it. " +
@@ -1124,7 +1202,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   {
     name: "agency_context",
     description:
-      "Start here in every agent run that has something to do (trip lead, specialists, weekly review, debrief); a scheduled run asks agency_work first. The trip carries the same work field (none, light or full) with work_reasons: on none, finish quiet right away. One call returns what the run needs: the trip, its notebook paths (brief.md and journal.md in the trip's folder: read and update them), when each role last ran (pass that time to changes_since), recent runs' summaries, open findings, open questions, answers the owner gave that aren't folded into the brief yet, notes the owner left for the team, the best-value picks (turned_down_by: who has said no to that hotel since; choose another with set_pick), what's open on the readiness list (readiness; not_ready_to_book: flights that wait for a passport to be confirmed), watch health problems, and the team's usage this week. Findings, questions, answers and notes marked general aren't about one trip but hold for this one too. Leave trip out for the whole agency (the weekly review).",
+      "Start here in every agent run that has something to do (trip lead, specialists, weekly review, debrief); a scheduled run asks agency_work first. The trip carries the same work field (none, light or full) with work_reasons: on none, finish quiet right away. One call returns what the run needs: the trip, its notebook paths (brief.md and journal.md in the trip's folder: read and update them), when each role last ran (pass that time to changes_since), recent runs' summaries, open findings, open questions, answers the owner gave that aren't folded into the brief yet, notes the owner left for the team, the best-value picks (turned_down_by: who has said no to that hotel since; choose another with set_pick), what's open on the readiness list (readiness; not_ready_to_book: flights that wait for a passport to be confirmed), packing (is there a list, what's undecided, whether the debrief was asked), watch health problems, and the team's usage this week. Findings, questions, answers and notes marked general aren't about one trip but hold for this one too. Leave trip out for the whole agency (the weekly review).",
     inputSchema: { type: "object", properties: { trip: tripArg } },
     readOnly: true,
     async run({ deps }, args) {

@@ -11,6 +11,7 @@ import {
   getTrip,
   handleNote,
   loadRankInputs,
+  markPacking,
   type RankedTrip,
   type RankOptions,
   rankTrip,
@@ -18,6 +19,7 @@ import {
   type Role,
   saveEntryRule,
   saveFinding,
+  savePackingDebrief,
   setPick,
   startRun,
   staySeries,
@@ -236,6 +238,9 @@ Fly from Chania and sleep an hour longer.`,
   // ---- the readiness list: answered from the trip page, one tap each ----
   const settleItem = (when: string, trip: Trip, item: string, by: string, status: "ok" | "not_needed" = "ok") =>
     add([when, async () => { await answerReadiness(deps, await getTrip(db, trip.id), item, { status, by }); }]);
+  // ---- what to pack: a few things decided on the trip's Packing tab ----
+  add(...([["camera", true], ["binocular", true], ["kite", false], ["folding-stool", false]] as const).map(([item, bring], i): Event => [`2031-02-08T19:0${i}:00.000Z`, async () => { await markPacking(deps, await getTrip(db, north.id), item, { bring }); }]));
+
   // The rule that ships with the hub is years old by the demo's day, so the team reads the page again, as a real one would.
   const readRule = async () => {
     const { area, passport, ...rule } = ENTRY_RULES.find((r) => r.area === "SCHENGEN")!;
@@ -431,9 +436,10 @@ Fly from Chania and sleep an hour longer.`,
       write(breton, "brief.md", BRETON_BRIEF);
       log(breton, "**Worth repeating:** a week in one place. The Fiddle & Heron Inn, above all its porch. The whale boat, in every layer you own.");
       log(breton, "**Would change:** one drive was too long for a day with a boat trip in it. One big thing a day from now on.");
+      await savePackingDebrief(deps, await getTrip(db, breton.id), { unused: ["folding-stool"], missed: ["Thermos"], by: "Maya" });
       log(breton, "**For the next trips:** Maya picks the hotel by its porch or terrace. Theo wants to move about once a day: a court, a pool or a long walk.");
     }]],
-    summary: "Asked how the week went and wrote down what to repeat: one place, one big thing a day, a good porch.",
+    summary: "Asked how the week went and wrote down what to repeat: one place, one big thing a day, a good porch. A thermos was missed, and the folding stool stayed folded.",
   });
   return { events, debrief, notebook };
 }

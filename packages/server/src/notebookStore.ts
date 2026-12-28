@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { assetType, type NotebookStore } from "@travel-hub/core";
+import { assetType, type NotebookStore, sharedPath } from "@travel-hub/core";
 
 /**
  * Where trip folders live. TH_TRIPS_DIR if set; otherwise, when the data folder is a
@@ -65,6 +65,16 @@ export function fsNotebookStore(root: string): NotebookStore {
       }
     },
     where: (folder) => inside(folder),
+    shared: {
+      async read(path) {
+        try {
+          return readFileSync(join(root, sharedPath(path)), "utf8");
+        } catch {
+          return null;
+        }
+      },
+      where: (path) => join(root, sharedPath(path)),
+    },
     async asset(folder, path) {
       if (!assetType(path)) return null;
       try {

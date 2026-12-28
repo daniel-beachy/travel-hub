@@ -26,6 +26,9 @@ export function DemoSetup() {
           The names the team plans for. The desk and trip pages offer them when you answer a question or leave a note. Try changing them.
           <People />
         </Row>
+        <Row label="Packing lists" ok={null}>
+          Two Markdown files in your trips folder, one with what you pack and one with the gear you own, become a list for each trip. The hub reads them and never changes them. It looks up the weather on Open-Meteo; here the weather is made up.
+        </Row>
         <Row label="Data" ok={null}>
           The real hub keeps everything in one database file on your Mac. This demo keeps it in the open tab, and a reload puts it all back.
         </Row>

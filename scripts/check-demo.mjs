@@ -72,15 +72,18 @@ await settle(page);
 const { trips } = await api("/api/trips?archived=1");
 const { watches } = await api("/api/watches");
 const routes = ["/", "/trips", "/watches", "/health", "/alerts", "/setup", "/no-such-page"];
-for (const t of trips) routes.push(`/trips/${t.slug}`, ...["bookings", "plan", "team"].map((tab) => `/trips/${t.slug}?tab=${tab}`));
+for (const t of trips) routes.push(`/trips/${t.slug}`, ...["bookings", "packing", "plan", "team"].map((tab) => `/trips/${t.slug}?tab=${tab}`));
 for (const w of watches) routes.push(`/watches/${w.id}`);
 await page.context().close();
 
-/** Outside pages the demo may link to: the project's own, and the sources of the readiness list. */
+/** Outside pages the demo may link to: the project's own, and the sources of the readiness and packing lists. */
 const OUTSIDE = new Set([
   "https://europa.eu/youreurope/citizens/travel/entry-exit/non-eu-nationals/index_en.htm",
   "https://www.usa.gov/renew-adult-passport",
   "https://www.squaremouth.com/travel-insurance-benefits/pre-existing-condition",
+  "https://www.faa.gov/hazmat/packsafe/lithium-batteries",
+  "https://www.faa.gov/hazmat/packsafe/portable-electronic-devices-with-batteries",
+  "https://www.tsa.gov/travel/security-screening/liquids-aerosols-gels-rule",
   "https://github.com/daniel-beachy/travel-hub",
   "https://daniel-beachy.github.io/",
 ]);
@@ -232,6 +235,27 @@ await Promise.all([
     await p.getByRole("button", { name: /^Show \d+ settled items$/ }).click();
     await p.locator("li", { hasText: "Theo's passport is valid past" }).last().getByRole("button", { name: "Ask again" }).click();
     await sees(p, "Don't book yet");
+  }),
+  walk("pack: tick, decide, add, switch to a carry-on", "/trips/athens-and-crete?tab=packing", async (p) => {
+    await p.getByRole("checkbox", { name: "Passport" }).check();
+    await p.getByRole("status").filter({ hasText: /^1 of \d+ packed$/ }).waitFor({ timeout: 5000 });
+    await p.getByRole("group", { name: "Bring Camera?" }).getByRole("button", { name: "Yes" }).click();
+    await sees(p, "Goes with the camera");
+    await p.getByLabel("Add something for this trip").fill("birthday card");
+    await p.getByRole("button", { name: "Add", exact: true }).click();
+    await p.getByRole("checkbox", { name: /^Birthday card/ }).waitFor({ timeout: 5000 });
+    await p.getByRole("button", { name: "Carry-on only" }).click();
+    await sees(p, "In a carry-on, bottles of 3.4 oz");
+    await sees(p, "Laundry soap");
+    if (!(await p.getByRole("checkbox", { name: "Passport" }).isChecked())) throw new Error("the tick was lost");
+  }),
+  walk("change a packing debrief", "/trips/cape-breton-in-the-fall?tab=packing", async (p) => {
+    await p.getByRole("button", { name: "Change the answers" }).click();
+    await p.getByRole("button", { name: "Pajamas" }).click();
+    await p.getByLabel("What did you wish you had?").fill("Thermos, a good map");
+    await p.getByRole("button", { name: "Save" }).click();
+    await sees(p, "Thermos, A good map");
+    await sees(p, "Add “A good map” to your packing list?");
   }),
   walk("open the guide", "/trips/northern-lights?tab=bookings", async (p) => {
     const [tab] = await Promise.all([p.waitForEvent("popup"), p.getByRole("link", { name: "Open the guide" }).click()]);
