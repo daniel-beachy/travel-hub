@@ -465,8 +465,8 @@ export function tripPlan(trip: Trip, all: Booking[], today: string): TripPlan {
   for (const [a, b] of runs(uncovered)) checks.push({ level: "warn", text: `${a === b ? `The night of ${shortDate(a)}` : `The nights of ${span(a, b)}`}: nowhere to stay booked.` });
   for (const [a, b] of runs(doubled)) checks.push({ level: "problem", text: `Two stays booked for ${a === b ? `the night of ${shortDate(a)}` : `the nights of ${span(a, b)}`}.` });
 
-  // Timed bookings (not stays) that overlap.
-  const timed = bookings.filter((b) => b.kind !== "stay" && timeOf(b.starts) && b.ends && timeOf(b.ends));
+  // Timed bookings that overlap. Not stays or cars: those are there while other things happen.
+  const timed = bookings.filter((b) => b.kind !== "stay" && b.kind !== "car" && timeOf(b.starts) && b.ends && timeOf(b.ends));
   for (let i = 0; i < timed.length; i++)
     for (let j = i + 1; j < timed.length; j++) {
       const a = timed[i]!;

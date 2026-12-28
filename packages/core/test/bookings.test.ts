@@ -1,7 +1,7 @@
 import { listAlerts, migrate, type Notifier } from "@travel-hub/watch";
 import { describe, expect, it } from "vitest";
 import { memDb } from "../../watch/test/memdb.ts";
-import { ALL_MIGRATIONS, type Booking, checkAndNotify, type Deps, getTrip, loadRankInputs, type McpContext, rankTrip, saveTrip, TOOLS, type Trip, tripPlan } from "../src/index.ts";
+import { ALL_MIGRATIONS, type Booking, bookedFare, checkAndNotify, type Deps, getTrip, loadRankInputs, type McpContext, rankTrip, saveTrip, TOOLS, type Trip, tripPlan } from "../src/index.ts";
 import { fakeTools } from "./fakeTools.ts";
 
 // Synthetic: home → beach stay → wedding → home, as in trip.test.ts.
@@ -127,6 +127,21 @@ describe("the plan and fit check", () => {
     const t2 = lateAndDouble.checks.map((c) => c.text);
     expect(t2).toContain("XA 1 lands Sun Mar 3, after check-in at Nice Resort on Sat Mar 2: 1 night paid but unused.");
     expect(t2).toContain("Two stays booked for the night of Tue Mar 5.");
+  });
+});
+
+describe("what counts as a clash or a stop", () => {
+  it("doesn't call a rental car a clash with everything done during it", async () => {
+    const { trip } = await setup();
+    const car = booking({ id: 1, kind: "car", title: "Small car", starts: "2030-03-03T09:00", ends: "2030-03-09T09:00" });
+    const boat = booking({ id: 2, kind: "activity", title: "Boat", starts: "2030-03-05T10:00", ends: "2030-03-05T13:00" });
+    const lunch = booking({ id: 3, kind: "activity", title: "Lunch", starts: "2030-03-05T12:00", ends: "2030-03-05T14:00" });
+    expect(tripPlan(trip, [car, boat, lunch], "2029-12-01").checks.filter((c) => c.text.includes("overlap")).map((c) => c.text)).toEqual(["Boat and Lunch overlap."]);
+  });
+
+  it("counts flights, not words, in the flight numbers", () => {
+    const stops = (flight_numbers: string | null) => bookedFare(booking({ kind: "flight", from: "HMA", to: "BCH", flight_numbers }), { currency: "USD" }).option.stops;
+    expect(["XA 1234, XA 567", "Q8 418, K9 902", "Q8418 K9902", "1234, 567", "XA1234/XA567", "XA 1234 + 3K 567", "XA 1234", "XA1234", "3K9", null].map(stops)).toEqual([1, 1, 1, 1, 1, 1, 0, 0, 0, 0]);
   });
 });
 

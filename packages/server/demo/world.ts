@@ -94,17 +94,6 @@ const WORLD: MadeUpWorld = {
     "YQY-ORD": { fare: 540, ways: [{ factor: 1, segs: [["YQY", "YYZ", "12:10", "13:40", "K9"], ["YYZ", "ORD", "16:00", "16:45", "L7"]] }] },
   },
   towns: {
-    "Athens old town": {
-      taxPct: 13,
-      hotels: [
-        hotel("Hotel Quince & Kite", 182, 4, 4.6, 1240, ["Rooftop bar", "Breakfast", "Air conditioning"]),
-        hotel("The Marble Fig", 236, 4, 4.7, 890, ["Rooftop pool", "Breakfast", "Spa"]),
-        hotel("Ninth Lantern Rooms", 128, 3, 4.4, 610, ["Kitchenette", "Air conditioning"]),
-        hotel("Owl & Olive House", 154, 3, 4.5, 1505, ["Terrace", "Air conditioning"]),
-        hotel("Pillar Street Suites", 211, 4, 4.3, 402, ["Kitchen", "Laundry"], true),
-        hotel("Tin Drachma Hostel", 61, 2, 3.9, 2210, ["Bar", "Shared kitchen"]),
-      ],
-    },
     "Chania Crete": {
       taxPct: 13,
       hotels: [
@@ -140,13 +129,13 @@ const WORLD: MadeUpWorld = {
   },
   sales: [
     // A week of cheap flights that came and went, one that's on now, and a hotel cutting its price this week.
-    { on: "ORD-ATH", from: "2031-01-20", to: "2031-01-25", factor: 0.84 },
-    { on: "MKE-ATH", from: "2031-01-21", to: "2031-01-24", factor: 0.9 },
+    { on: "ORD-ATH", from: "2031-01-20", to: "2031-01-25", factor: 0.76 },
+    { on: "MKE-ATH", from: "2031-01-21", to: "2031-01-24", factor: 0.82 },
     { on: "CHQ-ORD", from: "2031-01-05", to: "2031-01-08", factor: 1.18 },
-    { on: "HER-ORD-2031-05-22", from: "2031-02-10", to: "2031-02-28", factor: 0.8 },
+    { on: "HER-ORD-2031-05-22", from: "2031-02-10", to: "2031-02-28", factor: 0.84 },
     { on: "Olive Comet Resort", from: "2031-02-09", to: "2031-02-28", factor: 0.7 },
     { on: "Harbour Thimble House", from: "2031-01-28", to: "2031-02-03", factor: 0.82 },
-    { on: "The Marble Fig", from: "2031-02-11", to: "2031-02-20", factor: 0.78 },
+    { on: "Blue Ladder Beach Club", from: "2031-02-05", to: "2031-02-07", factor: 0.68 },
     { on: "Hotel Polar Teacup", from: "2031-01-06", to: "2031-01-12", factor: 0.85 },
   ],
 };
@@ -159,23 +148,6 @@ const CRETE = {
     { id: "home", label: "Home", from: ["CHQ", "HER"], to: ["ORD", "MKE"], dates: { from: "2031-05-22", to: "2031-05-24" } },
   ],
   stays: [
-    {
-      id: "athens",
-      label: "Athens",
-      query: "Athens old town",
-      after_leg: "out",
-      before_leg: "island",
-      min_nights: 2,
-      max_nights: 4,
-      min_rating: 4.2,
-      shortlist: ["Hotel Quince & Kite", "The Marble Fig", "Owl & Olive House"].map(key),
-      ground: { ATH: 4400 },
-      ground_notes: { ATH: "metro, about 45 minutes" },
-      tax_pct: 13,
-      food_per_day_cents: 11000,
-      food_note: "Lunch and dinner at small tavernas",
-      hotels: { [key("Hotel Quince & Kite")]: { meals: "breakfast" }, [key("The Marble Fig")]: { meals: "breakfast" }, [key("Owl & Olive House")]: { meals: "none" } },
-    },
     {
       id: "crete",
       label: "Chania",
@@ -201,6 +173,8 @@ const CRETE = {
       },
     },
   ],
+  gap_notes: { out: "staying with Maya's cousin" },
+  gap_places: { out: "Athens" },
   bag_fees: { N4: 4500, K9: 2500 },
   bag_note: "One checked bag each where the fare leaves it out",
   home_ground: { MKE: { cents: 7000, note: "Train and a taxi home" } },
@@ -269,7 +243,6 @@ const PROFILES: Record<string, Parameters<typeof setHotelProfile>[2]> = {
   "Harbour Thimble House": { name: "Harbour Thimble House", offerings: ["Roof terrace over the harbor", "Breakfast cooked to order"], pros: ["In the middle of the old town", "Best breakfast of the lot"], cons: ["No pool", "Four flights of stairs"], bed: "King", location: "Old harbor, two minutes from the lighthouse walk", notes: "Room 5 has the balcony." },
   "Salt Button Hotel": { name: "Salt Button Hotel", offerings: ["Small pool", "Free bikes"], pros: ["Ten minutes' walk to a sandy beach"], cons: ["Street noise on the front side"], bed: "Queen", location: "Between the old town and the beach", notes: null },
   "Tortoise Moon Apartments": { name: "Tortoise Moon Apartments", offerings: ["Kitchen", "Shared pool", "Free parking"], pros: ["Cheapest that still scores well", "Bakery next door"], cons: ["Needs a car or the bus"], bed: "Queen and a sofa bed", location: "Village 5 km south of Chania", notes: null },
-  "The Marble Fig": { name: "The Marble Fig", offerings: ["Rooftop pool", "Spa"], pros: ["View of the hill from the roof"], cons: ["Rooms are small for the price"], bed: "King", location: "Old town, five minutes from the metro", notes: null },
   "Hotel Polar Teacup": { name: "Hotel Polar Teacup", offerings: ["Sauna", "Harbor view", "Hot drinks all day"], pros: ["Tour buses stop outside"], cons: ["Dark rooms on the lower floors"], bed: "King", location: "On the harbor, in the center", notes: null },
 };
 
@@ -343,8 +316,8 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
   const breton = (await saveTrip(db, { name: "Cape Breton in the fall", spec: BRETON }, now())).trip;
   await run(Date.parse("2030-09-14T14:20:00.000Z"), []);
   at("2030-09-14T18:05:00.000Z");
-  await book(breton, { kind: "flight", title: "L7 214 / K9 660", leg_id: "out", from: "ORD", to: "YQY", airline: "L7", flight_numbers: "L7 214, K9 660", starts: "2030-10-04T08:20", ends: "2030-10-04T15:55", price_cents: 104800, provider: "Lakeshore Air", confirmation: "DEMO4F" });
-  await book(breton, { kind: "flight", title: "K9 661 / L7 215", leg_id: "home", from: "YQY", to: "ORD", airline: "K9", flight_numbers: "K9 661, L7 215", starts: "2030-10-11T12:10", ends: "2030-10-11T16:45", price_cents: 0, provider: "Lakeshore Air", confirmation: "DEMO4F" });
+  await book(breton, { kind: "flight", title: "Lakeshore Air to Cape Breton", leg_id: "out", from: "ORD", to: "YQY", airline: "L7", flight_numbers: "L7 214, K9 660", starts: "2030-10-04T08:20", ends: "2030-10-04T15:55", price_cents: 104800, provider: "Lakeshore Air", confirmation: "DEMO4F" });
+  await book(breton, { kind: "flight", title: "Lakeshore Air home", leg_id: "home", from: "YQY", to: "ORD", airline: "K9", flight_numbers: "K9 661, L7 215", starts: "2030-10-11T12:10", ends: "2030-10-11T16:45", price_cents: 0, provider: "Lakeshore Air", confirmation: "DEMO4F" });
   await book(breton, { kind: "stay", title: "The Fiddle & Heron Inn", stay_id: "lake", hotel_key: key("The Fiddle & Heron Inn"), meals: "breakfast", room: "Lake view, king", starts: "2030-10-04T16:00", ends: "2030-10-11T10:00", price_cents: 116400, provider: "Booked direct", confirmation: "DEMO-771" });
   await book(breton, { kind: "car", title: "Small car", starts: "2030-10-04T16:15", ends: "2030-10-11T11:00", price_cents: 41200, provider: "Made-up Rentals", confirmation: "DEMO-CAR" });
   await book(breton, { kind: "activity", title: "Whale boat", starts: "2030-10-07T10:00", ends: "2030-10-07T13:00", price_cents: 15600, notes: "Dress for wind. Two pilot whales and a lot of gannets." });
@@ -367,14 +340,14 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
     ["2030-12-28T19:05:00.000Z", verdict("Harbour Thimble House", "Theo", "like", "Lovely, but no pool.", "athens-and-crete")],
     ["2030-12-29T18:00:00.000Z", verdict("Sparrow Windmill Bay", "Theo", "no", "Thin walls. I need sleep.", "athens-and-crete")],
     ["2031-01-02T18:00:00.000Z", verdict("Olive Comet Resort", "Theo", "like", "Tennis.", "athens-and-crete")],
-    ["2031-01-04T18:00:00.000Z", () => setSeriesTarget(db, out.id, "ORD-ATH-*", 130000, "two seats, one stop at most", now())],
+    ["2031-01-04T18:00:00.000Z", () => setSeriesTarget(db, out.id, "ORD-ATH-*", 120000, "two seats, one stop at most", now())],
     // The northern trip is booked in the second week of January, while the hotel is on sale.
     ["2031-01-09T20:10:00.000Z", () => book(north, { kind: "stay", title: "Hotel Polar Teacup", stay_id: "north", hotel_key: key("Hotel Polar Teacup"), meals: "breakfast", room: "Harbor view, king", starts: "2031-03-08T15:00", ends: "2031-03-15T11:00", price_cents: 1_309_000, currency: "NOK", trip_price_cents: 123_800, refundable_until: "2031-02-22", provider: "Booked direct", confirmation: "DEMO-88", contact: "Front desk: ask for the late check-in" })],
     [
       "2031-01-10T21:30:00.000Z",
       async () => {
-        await book(north, { kind: "flight", title: "Q8 418 / K9 902", leg_id: "out", from: "ORD", to: "TOS", airline: "Q8", flight_numbers: "Q8 418, K9 902", starts: "2031-03-07T18:15", ends: "2031-03-08T20:45", price_cents: 241_600, provider: "Quillwing", confirmation: "DEMO7Q" });
-        await book(north, { kind: "flight", title: "K9 903 / Q8 417", leg_id: "home", from: "TOS", to: "ORD", airline: "K9", flight_numbers: "K9 903, Q8 417", starts: "2031-03-15T07:30", ends: "2031-03-15T15:05", price_cents: 0, provider: "Quillwing", confirmation: "DEMO7Q" });
+        await book(north, { kind: "flight", title: "Quillwing to Tromsø", leg_id: "out", from: "ORD", to: "TOS", airline: "Q8", flight_numbers: "Q8 418, K9 902", starts: "2031-03-07T18:15", ends: "2031-03-08T20:45", price_cents: 241_600, provider: "Quillwing", confirmation: "DEMO7Q" });
+        await book(north, { kind: "flight", title: "Quillwing home", leg_id: "home", from: "TOS", to: "ORD", airline: "K9", flight_numbers: "K9 903, Q8 417", starts: "2031-03-15T07:30", ends: "2031-03-15T15:05", price_cents: 0, provider: "Quillwing", confirmation: "DEMO7Q" });
         await saveTrip(db, { id_or_slug: north.id, status: "booked" }, now());
       },
     ],
@@ -385,10 +358,12 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
       "2031-02-10T15:30:00.000Z",
       async () => {
         await setPick(db, crete, { stay_id: "crete", hotel_key: key("Olive Comet Resort"), headline: "Everything included on a quiet cove, a third under its usual price", reasoning: "With meals and drinks in the rate it costs about what the old-town hotels do once dinners are added, and it has the pool Theo wants. It gives up the old town: 20 minutes by shuttle.", score: 8.6, ranking: [{ key: key("Olive Comet Resort"), score: 8.6 }, { key: key("Harbour Thimble House"), score: 8.3, note: "Maya's favorite; no pool" }, { key: key("Tortoise Moon Apartments"), score: 7.4, note: "Cheapest, needs a car" }] }, now());
-        await setPick(db, crete, { stay_id: "athens", hotel_key: key("Hotel Quince & Kite"), headline: "Breakfast on the roof, a short walk from everything", reasoning: "Nothing nearer the hill has breakfast and reviews this good for the price.", score: 8.1, ranking: [] }, now());
       },
     ],
   ]);
+
+  // The owners clear alerts once they've read them; the last two weeks' are still there.
+  await db.run("UPDATE alerts SET dismissed_at = ? WHERE created_at < '2031-01-29'", ["2031-01-29T08:00:00.000Z"]);
 
   // Only the latest price of each series needs its flight or hotel facts; the rest is history, and most of the file.
   await db.run("UPDATE observations SET detail = NULL, url = NULL");

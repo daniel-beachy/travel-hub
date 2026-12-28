@@ -602,7 +602,8 @@ function unpaidNote(spec: TripSpec, b: Booking): string {
 
 /** A booked flight as a fare: what was paid in the trip's currency, at its booked times. */
 export function bookedFare(b: Booking, spec: Pick<TripSpec, "currency">): LegFare {
-  const flights = (b.flight_numbers ?? "").split(/[\s,/+]+/).filter(Boolean).length;
+  // "AS 1234, AS 567" is two flights: a code (which may end in a digit, like "U2") and its number may have a space between them.
+  const flights = (b.flight_numbers ?? "").match(/(?:\b(?:[A-Z][A-Z0-9]|\d[A-Z])\s?)?\d{1,4}\b/gi)?.length ?? 0;
   return {
     series: `booked:${b.id}`,
     from: b.from!,
