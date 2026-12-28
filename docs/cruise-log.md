@@ -39,6 +39,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 05:22 UTC | lock | B21
 2026-12-28 05:24 UTC | done | B21 | 450.50 saves $450.50, $1,234.50 is read, and anything else (abc, 45,50, 0) shows an error and changes nothing; a saved target shows its cents. Unit tests for the reading, and check:demo types a good and a bad target. Not run against the old code: the function is new. Error message seen at 1440 px light and 375 px dark. Still open: B10 to B15 and B17 to B20, then T13 on. Subagents: none
 2026-12-28 06:06 UTC | lock | B10
+2026-12-28 06:09 UTC | done | B10 | Each hotel keeps a price for every check-in and check-out pair; ranked stays and trip_overview use the price and rating of their own nights. The table says how many nights each column is for (what that day's best trip uses), and a tapped price lists the other lengths. trip_overview's hotel prices are now keyed check_in|check_out. The core tests failed on the old code. Hotel table seen at 1440 px light, 1024 px dark and 375 px light. Subagents: none
+2026-12-28 06:09 UTC | lock | B11
 
 ## For the owner
 
