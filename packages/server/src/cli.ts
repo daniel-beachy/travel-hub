@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { changesSince, checkAndNotify, describeTrip, getTrip, getWake, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, sendAgentPush, setWake, shortDate, tripGuide } from "@travel-hub/core";
+import { allWork, changesSince, checkAndNotify, describeTrip, getTrip, getWake, getWorkRules, listTrips, loadRankInputs, NAMESPACE, rankTrip, saveTrip, sendAgentPush, setWake, setWorkRules, shortDate, tripGuide } from "@travel-hub/core";
 import { formatMoney, listAlerts, listWatches } from "@travel-hub/watch";
 import { type AppContext, openContext, subscribeUrl } from "./context.ts";
 import { DEFAULT_GUIDE_DIR, guideFile, guideSyncDir, setGuideSyncDir, syncGuides, writeGuide } from "./guideFiles.ts";
@@ -39,6 +39,8 @@ const HELP = `Travel Hub
   th agency wake on|off|status
                              let a tripwire on a planning trip start a trip lead run early
                              (needs the claude command line signed in to your plan)
+  th agency work [--move-pct 10] [--move-dollars 50] [--deadline-days 7] [--full-every-days 7]
+                             is there anything for the team to do on each trip? The options change what counts
   th schedule install|uninstall|status
   th mcp-register            register the MCP server with Claude Code (user scope)
   th app                     build Travel Hub.app into ~/Applications
@@ -95,7 +97,20 @@ async function check(args: string[]): Promise<number> {
 
 async function agency(args: string[]): Promise<number> {
   const [sub, arg] = args;
-  if (sub !== "wake") throw new Error("Usage: th agency wake on|off|status");
+  if (sub === "work")
+    return withContext(async (ctx) => {
+      const flag = (name: string) => {
+        const i = args.indexOf(`--${name}`);
+        return i >= 0 ? (args[i + 1] ?? "") : undefined;
+      };
+      const dollars = flag("move-dollars");
+      const input = { move_pct: flag("move-pct"), move_cents: dollars === undefined ? undefined : Math.round(Number(dollars) * 100), deadline_days: flag("deadline-days"), full_every_days: flag("full-every-days") };
+      const rules = Object.values(input).some((v) => v !== undefined) ? await setWorkRules(ctx.deps.db, input) : await getWorkRules(ctx.deps.db);
+      for (const w of await allWork(ctx.deps)) console.log(`${w.trip.slug}: ${w.work}\n${w.reasons.map((r) => `  - ${r}`).join("\n")}`);
+      console.log(`Counts as a move: ${rules.move_pct}% and ${formatMoney(rules.move_cents)} · deadlines within ${rules.deadline_days} days · a full run every ${rules.full_every_days} days`);
+      return 0;
+    });
+  if (sub !== "wake") throw new Error("Usage: th agency wake on|off|status, or th agency work");
   return withContext(async (ctx) => {
     if (arg === "on" || arg === "off") {
       if (arg === "on") {

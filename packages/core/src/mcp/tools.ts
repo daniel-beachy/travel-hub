@@ -27,6 +27,7 @@ import { brief, briefDeal, briefStay, hotelCard } from "../present.ts";
 import { DEFAULT_MAX_LAYOVER_HOURS, flightDates, layoverOk, type MaxStops, searchFlightsWithInsights } from "../providers/flights.ts";
 import { searchStays, stayDetails } from "../providers/stays.ts";
 import { sendAgentPush } from "../push.ts";
+import { allWork, getWorkRules, tripWork, WORK_LEVELS } from "../work.ts";
 import { watchFreshness } from "../ratings.ts";
 import type { RankedTrip, RankOptions } from "../ranking.ts";
 import { DEFAULT_DEAL_PCT, getTrip, type HotelInfo, listTrips, MEALS, type Meals, saveTrip, type TripStatus, tripOwner } from "../trips.ts";
@@ -1026,9 +1027,25 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
 
   // ---------- the agency: runs, findings, questions, notes, picks ----------
   {
+    name: "agency_work",
+    description:
+      "Ask this first in a scheduled run, before loading anything else: is there anything to do? For every trip (or one), work is worked out from the hub's records, with plain reasons:\n" +
+      "- none: nothing happened and there's no flight left to watch. Finish right away: start_run and finish_run with work: none and status: quiet, and load nothing else.\n" +
+      "- light: nothing happened, but flights are still being watched. A quick look is enough (changes_since the last run), then finish with work: light; status quiet if it found nothing.\n" +
+      "- full: a target or deal that still stands, a price that beats a booking, a fare or stay on the best options' dates that moved, a note, answer or booking, a deadline within days, a watch that isn't healthy, or a week without a full run. Do the whole run and record it with work: full, or the same reasons come back next time.\n" +
+      "A question waiting for the owner is not work.",
+    inputSchema: { type: "object", properties: { trip: tripArg } },
+    readOnly: true,
+    async run({ deps }, args) {
+      const t = str(args, "trip");
+      const list = t ? [await tripWork(deps, await getTrip(deps.db, t))] : await allWork(deps);
+      return { now: deps.now().toISOString(), trips: list.map((w) => ({ ...w.trip, work: w.work, reasons: w.reasons, last_full_run_at: w.last_full_run_at })), rules: await getWorkRules(deps.db) };
+    },
+  },
+  {
     name: "agency_context",
     description:
-      "Start here in every scheduled agent run (trip lead, specialists, weekly review, debrief). One call returns what the run needs: the trip, its notebook paths (brief.md and journal.md in the trip's folder: read and update them), when each role last ran (pass that time to changes_since), recent runs' summaries, open findings, open questions, answers the owner gave that aren't folded into the brief yet, notes the owner left for the team, the best-value picks, watch health problems, and the team's usage this week. Leave trip out for the whole agency (the weekly review).",
+      "Start here in every agent run that has something to do (trip lead, specialists, weekly review, debrief); a scheduled run asks agency_work first. The trip carries the same work field (none, light or full) with work_reasons: on none, finish quiet right away. One call returns what the run needs: the trip, its notebook paths (brief.md and journal.md in the trip's folder: read and update them), when each role last ran (pass that time to changes_since), recent runs' summaries, open findings, open questions, answers the owner gave that aren't folded into the brief yet, notes the owner left for the team, the best-value picks, watch health problems, and the team's usage this week. Leave trip out for the whole agency (the weekly review).",
     inputSchema: { type: "object", properties: { trip: tripArg } },
     readOnly: true,
     async run({ deps }, args) {
@@ -1049,6 +1066,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
         model: { type: "string", description: "e.g. claude-opus-5-5" },
         session_link: { type: "string", description: "claude:// link that opens this run's session (get_session('self'))" },
         usage_pct: { type: "number", description: "Weekly limit used at the start, percent" },
+        work: { type: "string", enum: [...WORK_LEVELS], description: "What agency_work said, so the next run knows when the last full one was" },
       },
       required: ["role"],
     },
@@ -1070,6 +1088,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
         usage_pct: { type: "number" },
         counts: { type: "object" },
         session_link: { type: "string" },
+        work: { type: "string", enum: [...WORK_LEVELS], description: "If it turned out differently from what start_run said" },
       },
       required: ["run_id"],
     },

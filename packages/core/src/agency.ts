@@ -1,6 +1,7 @@
 import { first, InvalidInput, NotFound, type SqlDriver, type SqlValue } from "@travel-hub/watch";
 import type { HotelPick } from "./ranking.ts";
 import { getTrip, type Trip } from "./trips.ts";
+import { preferredNow, WORK_LEVELS, type WorkLevel } from "./work.ts";
 
 /**
  * The agency: Claude runs that work trips on a schedule (a trip lead, specialists,
@@ -31,6 +32,8 @@ export interface AgentRun {
   usage_end_pct: number | null;
   summary: string | null;
   counts: Record<string, number>;
+  /** How much there was to do (see work.ts): what the next run's "since the last full run" counts from. */
+  work: WorkLevel | null;
 }
 
 export const FINDING_KINDS = ["deal", "lodging", "activity", "logistics", "itinerary", "deadline", "risk", "idea"] as const;
@@ -205,11 +208,19 @@ async function tripId(db: SqlDriver, trip: unknown): Promise<number | null> {
 
 // ---- runs ----
 
-const toRun = (r: Record<string, unknown>): AgentRun => ({ ...(r as unknown as AgentRun), counts: json(r.counts, {}) });
+const toRun = ({ preferred: _p, ...r }: Record<string, unknown>): AgentRun => ({ ...(r as unknown as AgentRun), counts: json(r.counts, {}) });
+
+/** Note how much there was to do; a full run also keeps which fares and stays were the best options, to compare with later. */
+async function recordWork(db: SqlDriver, id: number, trip_id: number | null, input: unknown): Promise<void> {
+  if (input === undefined || input === null) return;
+  const work = oneOf(input, WORK_LEVELS, "work");
+  const preferred = work === "full" ? JSON.stringify(await preferredNow(db, trip_id === null ? null : await getTrip(db, trip_id))) : null;
+  await db.run("UPDATE agent_runs SET work = ?, preferred = COALESCE(preferred, ?) WHERE id = ?", [work, preferred, id]);
+}
 
 export async function startRun(
   db: SqlDriver,
-  input: { role?: unknown; trip?: unknown; trigger?: unknown; model?: unknown; session_link?: unknown; usage_pct?: unknown },
+  input: { role?: unknown; trip?: unknown; trigger?: unknown; model?: unknown; session_link?: unknown; usage_pct?: unknown; work?: unknown },
   now: Date,
 ): Promise<AgentRun> {
   const role = oneOf(input.role, ROLES, "role");
@@ -225,13 +236,14 @@ export async function startRun(
     link,
     pct(input.usage_pct, "usage_pct"),
   ]);
-  const r = await first<Record<string, unknown>>(db, "SELECT * FROM agent_runs WHERE id = last_insert_rowid()");
-  return toRun(r!);
+  const id = (await first<{ id: number }>(db, "SELECT last_insert_rowid() AS id"))!.id;
+  await recordWork(db, id, trip_id, input.work);
+  return toRun((await first<Record<string, unknown>>(db, "SELECT * FROM agent_runs WHERE id = ?", [id]))!);
 }
 
 export async function finishRun(
   db: SqlDriver,
-  input: { run_id?: unknown; status?: unknown; summary?: unknown; usage_pct?: unknown; counts?: unknown; session_link?: unknown },
+  input: { run_id?: unknown; status?: unknown; summary?: unknown; usage_pct?: unknown; counts?: unknown; session_link?: unknown; work?: unknown },
   now: Date,
 ): Promise<AgentRun> {
   const id = Number(input.run_id);
@@ -249,6 +261,7 @@ export async function finishRun(
     link,
     id,
   ]);
+  await recordWork(db, id, cur.trip_id as number | null, input.work);
   return toRun((await first<Record<string, unknown>>(db, "SELECT * FROM agent_runs WHERE id = ?", [id]))!);
 }
 

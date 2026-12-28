@@ -14,6 +14,8 @@ const LEVEL: Record<string, { dot: string; label: string }> = {
   paused: { dot: "bg-faint", label: "Paused" },
 };
 
+const WORK = { full: "Full run", light: "Quick look", none: "Nothing to do" } as const;
+
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** Results per check, oldest first; failed or far-below-usual checks in warning colours. */
@@ -39,7 +41,7 @@ export function Health() {
   const { data, error, isLoading } = useGet<HubHealth>("/api/hub-health");
   if (error) return <ErrorNote error={error} />;
   if (isLoading || !data) return <Loading />;
-  const { summary, watches, agents } = data;
+  const { summary, watches, agents, work } = data;
   const problems = summary.bad + summary.warn;
   return (
     <>
@@ -101,6 +103,31 @@ export function Health() {
           <p className="border-t border-line-soft px-4 py-2.5 text-[12px] text-muted">
             A watch is flagged when a check fails, when it's late (more than twice its interval), when some of its searches fail three checks in a row, or when a check returns 40% fewer results or prices than usual. Two low checks in a row also send an alert. Bars show each check's results, newest on the right.
           </p>
+        </Card>
+
+        <Card title="Anything for the team to do?">
+          {work.length === 0 ? (
+            <Empty>No trips yet.</Empty>
+          ) : (
+            <ul className="divide-y divide-line-soft">
+              {work.map((w) => (
+                <li key={w.trip.id} className="grid gap-x-4 gap-y-1 px-4 py-3 text-[13px] sm:grid-cols-[7.5rem_minmax(0,1fr)]">
+                  <span className={w.work === "full" ? "font-medium text-accent" : "text-muted"}>{WORK[w.work]}</span>
+                  <div className="min-w-0">
+                    <Link to={`/trips/${w.trip.slug}`} className="tap font-medium hover:underline">
+                      {w.trip.name}
+                    </Link>
+                    <ul className="mt-0.5 text-[12.5px] text-muted">
+                      {w.reasons.map((r) => (
+                        <li key={r}>{r}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="border-t border-line-soft px-4 py-2.5 text-[12px] text-muted">What a scheduled run is told right now, before it reads anything else. With nothing to do it stops at once.</p>
         </Card>
 
         <Card title="The team's runs">

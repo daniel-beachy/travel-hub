@@ -91,7 +91,7 @@ export async function planWakes(db: SqlDriver, alerts: Alert[], now: Date, setti
 /** Record the early run before it starts (so the cooldown holds even if it fails) and write its prompt. */
 export async function recordWake(db: SqlDriver, plan: WakePlan, now: Date, settings?: WakeSettings): Promise<{ run: AgentRun; prompt: string }> {
   const s = settings ?? (await getWake(db));
-  const run = await startRun(db, { role: "trip_lead", trip: plan.trip.id, trigger: `urgent: ${plan.reasons[0]}`.slice(0, 200), model: null }, now);
+  const run = await startRun(db, { role: "trip_lead", trip: plan.trip.id, trigger: `urgent: ${plan.reasons[0]}`.slice(0, 200), model: null, work: "full" }, now);
   const prompt = [
     `You are the travel agency's trip lead, woken early by Travel Hub because a tripwire fired on the trip "${plan.trip.name}" (slug ${plan.trip.slug}).`,
     `Read ${s.instructions} in this folder and follow its section "Woken early" for this trip only.`,

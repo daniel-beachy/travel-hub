@@ -5,6 +5,7 @@ import { daysBetween } from "./dates.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { tripFolder } from "./notebook.ts";
 import { listTrips, type Trip, tripOwner } from "./trips.ts";
+import { allWork, type TripWork, tripWork } from "./work.ts";
 
 /** Health of every watch plus the agents' runs, for the Health page and the desk. */
 export async function hubHealth(deps: Pick<Deps, "db" | "now">) {
@@ -132,6 +133,8 @@ function planBrief(trip: Trip, bookings: Booking[], now: Date) {
   };
 }
 
+const workOf = (w: TripWork) => ({ work: w.work, work_reasons: w.reasons, last_full_run_at: w.last_full_run_at });
+
 export async function agencyContext(deps: Pick<Deps, "db" | "now" | "notebook">, trip: Trip | null) {
   const now = deps.now();
   const trip_id = trip?.id;
@@ -147,7 +150,8 @@ export async function agencyContext(deps: Pick<Deps, "db" | "now" | "notebook">,
   const unused: Question[] = await listQuestions(deps.db, { trip_id, status: "unused" });
   return {
     now: now.toISOString(),
-    trip: trip ? { id: trip.id, slug: trip.slug, name: trip.name, status: trip.status, starts: trip.spec.legs[0]!.dates.from, best_total_cents: trip.best_total_cents } : null,
+    trip: trip ? { id: trip.id, slug: trip.slug, name: trip.name, status: trip.status, starts: trip.spec.legs[0]!.dates.from, best_total_cents: trip.best_total_cents, ...workOf(await tripWork(deps, trip)) } : null,
+    trips: trip ? undefined : (await allWork(deps)).map((w) => ({ ...w.trip, ...workOf(w) })),
     notebook: folder && deps.notebook ? { folder: deps.notebook.where(folder), brief: `${deps.notebook.where(folder)}/brief.md`, journal: `${deps.notebook.where(folder)}/journal.md` } : null,
     last_run_by_role: lastBy,
     recent_runs: runs.map((r) => ({ id: r.id, role: r.role, started_at: r.started_at, status: r.status, summary: r.summary })),

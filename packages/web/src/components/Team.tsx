@@ -262,6 +262,7 @@ export function RunList({ runs, trips }: { runs: AgentRun[]; trips?: Map<number,
               {r.status === "failed" && <span className="ml-1.5 text-alert">failed</span>}
               {r.status === "running" && <span className="ml-1.5 text-accent">running</span>}
               {r.status === "quiet" && <span className="ml-1.5 text-faint">nothing to do</span>}
+              {r.work && r.status !== "quiet" && <span className="ml-1.5 text-faint">{r.work === "none" ? "nothing to do" : `${r.work} run`}</span>}
             </span>
             <span className="text-[12px] text-muted">
               {ago(r.started_at)}

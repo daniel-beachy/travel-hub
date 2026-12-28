@@ -35,6 +35,10 @@ CREATE TABLE hotel_profiles (
   },
   ...AGENCY_MIGRATIONS,
   ...BOOKING_MIGRATIONS,
+  {
+    id: "travel:0005_run_work",
+    sql: "ALTER TABLE agent_runs ADD COLUMN work TEXT; ALTER TABLE agent_runs ADD COLUMN preferred TEXT;",
+  },
 ];
 
 /** Every migration for the hub's database, watch core first. */

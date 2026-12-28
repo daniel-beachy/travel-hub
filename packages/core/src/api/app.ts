@@ -14,6 +14,7 @@ import type { RankOptions } from "../ranking.ts";
 import { watchFreshness } from "../ratings.ts";
 import { getTrip, listTrips, tripOwner } from "../trips.ts";
 import { getWake } from "../wake.ts";
+import { allWork } from "../work.ts";
 
 export interface AppDeps extends Deps {
   /** Server status: schedule, notifier, Python tools. */
@@ -115,7 +116,7 @@ export function createApp(deps: AppDeps) {
 
   app.get("/agency/wake", async (c) => c.json(await getWake(deps.db)));
 
-  app.get("/hub-health", async (c) => c.json(await hubHealth(deps)));
+  app.get("/hub-health", async (c) => c.json({ ...(await hubHealth(deps)), work: await allWork(deps) }));
 
   app.get("/runs", async (c) => c.json({ runs: await listRuns(deps.db, { limit: Number(c.req.query("limit") ?? 100) }) }));
 
