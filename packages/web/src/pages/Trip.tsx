@@ -767,7 +767,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                     : "Prices are tracked here; no alerts."}
                 </span>
               )}
-              Per night before taxes, by check-in day, for the number of nights under it unless a price says otherwise. <span className="text-good">Green</span> is under the hotel's usual price (<span className="rounded bg-good-wash px-1 text-good">highlighted</span>: a great deal), <span className="text-alert">red</span> is high; tap a price, or open Details, for why. ★ shortlisted hotels set the whole-trip price; any hotel meeting the stay's filters can raise a deal alert.
+              Per night before taxes, by check-in day, for the nights shown under each date unless a price says otherwise. <span className="text-good">Green</span> is under the hotel's usual price (<span className="rounded bg-good-wash px-1 text-good">highlighted</span>: a great deal), <span className="text-alert">red</span> is high; tap a price, or open Details, for why. ★ shortlisted hotels set the whole-trip price; any hotel meeting the stay's filters can raise a deal alert.
             </span>
             {stay.hotels.length > shown.length || all ? (
               <button type="button" className="btn" onClick={() => setAll((a) => !a)}>
