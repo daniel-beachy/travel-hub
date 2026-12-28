@@ -30,6 +30,7 @@ export * from "./readiness.ts";
 export * from "./schema.ts";
 export * from "./tripAlerts.ts";
 export * from "./trips.ts";
+export * from "./urgent.ts";
 export * from "./wake.ts";
 export * from "./weather.ts";
 export * from "./work.ts";

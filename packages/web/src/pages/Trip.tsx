@@ -12,11 +12,40 @@ import { readinessAttention } from "../components/Readiness.tsx";
 import { PlanTab, TeamTab, TierCards, useTeamCount } from "../components/TripTabs.tsx";
 import { todayPlus } from "../lib/clock.ts";
 import { ago, clock, day, dayShort, daysIn, duration, fareTitle, plural, stopsLabel, tripRange } from "../lib/format.ts";
-import { useGet } from "../lib/hooks.ts";
+import { api } from "../api.ts";
+import { useGet, useSend } from "../lib/hooks.ts";
 import { Currency, useCurrency, useMoney } from "../lib/money.ts";
 import { stayPriceNote, stayPrices } from "../lib/stayPrices.ts";
 
 type Overview = TripOverview;
+type Push = NonNullable<NonNullable<Overview["trip"]["spec"]["alerts"]>["push"]>;
+
+const PUSH: Record<Push, { label: string; what: string }> = {
+  all: { label: "Everything", what: "Every new low, deal, target, cheaper trip and failing check." },
+  important: { label: "Only what matters", what: "Targets, a cheaper whole trip and failing checks. New lows and deals stay here." },
+  urgent: { label: "Only what's urgent", what: "Only what can't wait until tomorrow morning: a push from Claude, an urgent finding, or a check that has failed for a day. All the rest stays here." },
+};
+
+/** What this trip may send to the phone. */
+function PushMode({ slug, mode }: { slug: string; mode: Push }) {
+  const send = useSend((push: string) => api(`/api/trips/${encodeURIComponent(slug)}/push`, { push }, "PUT"));
+  return (
+    <div className="border-b border-line-soft px-4 pt-2 pb-3 text-[13px]">
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">To your phone</span>
+        <select className="field" value={send.isPending ? send.variables : mode} onChange={(e) => send.mutate(e.target.value)}>
+          {Object.entries(PUSH).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="mt-1 text-[12.5px] text-muted">{PUSH[mode].what}</p>
+      {send.error && <p className="mt-1 text-alert">{send.error.message}</p>}
+    </div>
+  );
+}
 type Spec = Overview["trip"]["spec"];
 type Meals = RankedTrip["stays"][number]["meals"];
 type HotelRow = TripOverview["stays"][number]["hotels"][number];
@@ -248,6 +277,7 @@ export function Trip() {
             </Link>
           }
         >
+          {(trip.status === "planning" || trip.status === "booked") && <PushMode slug={trip.slug} mode={trip.spec.alerts?.push ?? "all"} />}
           <AlertList alerts={alerts.slice(0, 8)} empty="No alerts yet. The first check sets the baseline; drops after that alert." />
         </Card>
       </div>

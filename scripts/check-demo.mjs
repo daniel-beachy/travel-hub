@@ -257,6 +257,10 @@ await Promise.all([
     await sees(p, "Thermos, A good map");
     await sees(p, "Add “A good map” to your packing list?");
   }),
+  walk("choose what reaches the phone", "/trips/athens-and-crete", async (p) => {
+    await p.getByLabel("To your phone").selectOption({ label: "Only what's urgent" });
+    await sees(p, "Only what can't wait until tomorrow morning");
+  }),
   walk("open the guide", "/trips/northern-lights?tab=bookings", async (p) => {
     const [tab] = await Promise.all([p.waitForEvent("popup"), p.getByRole("link", { name: "Open the guide" }).click()]);
     await tab.getByText("Hotel Polar Teacup").first().waitFor({ timeout: 5000 });

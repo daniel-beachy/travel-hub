@@ -37,9 +37,9 @@ export interface HotelInfo {
   refundable_note?: string;
 }
 
-/** "all": push every alert. "important": push only targets, whole-trip changes and failing checks; new lows and deals are kept for Claude and the dashboard. */
-export type PushMode = "all" | "important";
-export const PUSH_MODES: PushMode[] = ["all", "important"];
+/** "all": push every alert. "important": push only targets, whole-trip changes and failing checks; new lows and deals are kept for Claude and the dashboard. "urgent": only an agent's own push, an urgent finding and a check that has failed for a day (`urgent.ts`). */
+export type PushMode = "all" | "important" | "urgent";
+export const PUSH_MODES: PushMode[] = ["all", "important", "urgent"];
 
 /** Default "deal" alert: any hotel or fare this far under its usual price (Google's, or its own history). */
 export const DEFAULT_DEAL_PCT = 30;
