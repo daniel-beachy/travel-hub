@@ -22,7 +22,7 @@ export function Watches() {
           <Empty>No watches yet.</Empty>
         ) : (
           <ul className="divide-y divide-line-soft">
-            {data.watches.map((w) => (
+            {[...data.watches].sort((a, b) => Number(b.active) - Number(a.active)).map((w) => (
               <li key={w.id}>
                 <Link to={`/watches/${w.id}`} className="flex items-start gap-4 px-4 py-3 hover:bg-raised">
                   <div className="min-w-0 flex-1">

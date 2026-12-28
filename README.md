@@ -2,6 +2,8 @@
 
 A personal, local travel hub. It watches flight and hotel prices for a trip on a schedule, ranks every whole-trip combination door to door (fares, bag fees, ferries or transfers, hotel nights), pushes alerts to a phone when something drops, and gives Claude MCP tools to search, compare dates and places, and plan around the best deals.
 
+**Demo:** https://daniel-beachy.github.io/travel-hub/ (the whole dashboard on three made-up trips; nothing in it is real)
+
 Public code, private data: everything it records lives outside this repo on the owner's Mac and is never committed. One person uses it; there are no accounts.
 
 The design and milestones are in [docs/PLAN.md](docs/PLAN.md).

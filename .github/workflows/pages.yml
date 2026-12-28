@@ -2,6 +2,8 @@ name: Demo
 # Builds the dashboard in demo mode (made-up trips, written by code in this repo) and publishes it to
 # GitHub Pages. No real data exists in this repo or this job.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

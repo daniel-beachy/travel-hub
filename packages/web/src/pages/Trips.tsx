@@ -10,7 +10,7 @@ export function Trips() {
   if (isLoading || !data) return <Loading />;
   return (
     <>
-      <PageHeader title="Trips" sub="Every trip being watched, priced door to door." />
+      <PageHeader title="Trips" sub="Every trip, priced door to door." />
       {data.trips.length === 0 ? (
         <Card>
           <Empty>No trips yet. Plan one with Claude in your travel folder; it saves trips here with the save_trip tool.</Empty>
@@ -30,7 +30,7 @@ export function Trips() {
               </div>
               <div className="mt-3 flex items-end justify-between gap-3">
                 <div>
-                  <div className="eyebrow">Cheapest whole trip</div>
+                  <div className="eyebrow">{t.status === "planning" ? "Cheapest whole trip" : "Whole trip"}</div>
                   <div className="num text-[22px] font-semibold tracking-tight">{money(t.best_total_cents)}</div>
                 </div>
                 <div className="text-right text-[12px] text-muted">
