@@ -179,7 +179,7 @@ const CRETE = {
   gap_notes: { out: "staying with Maya's cousin" },
   gap_places: { out: "Athens" },
   bag_fees: { N4: 4500, K9: 2500 },
-  bag_note: "One checked bag each where the fare leaves it out",
+  bag_note: "One checked bag each where the fare leaves it out.",
   home_ground: { MKE: { cents: 7000, note: "Train and a taxi home" } },
   alerts: { min_drop_cents: 3000, min_drop_pct: 4, push: "important", deal_pct: 25 },
   intervals: { flights: 720, stays: 1440 },
@@ -325,7 +325,7 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
   await run(Date.parse("2030-09-14T14:20:00.000Z"), []);
   at("2030-09-14T18:05:00.000Z");
   await book(breton, { kind: "flight", title: "Lakeshore Air to Cape Breton", leg_id: "out", from: "ORD", to: "YQY", airline: "L7", flight_numbers: "L7 214, K9 660", starts: "2030-10-04T08:20", ends: "2030-10-04T15:55", price_cents: 104800, provider: "Lakeshore Air", confirmation: "DEMO4F" });
-  await book(breton, { kind: "flight", title: "Lakeshore Air home", leg_id: "home", from: "YQY", to: "ORD", airline: "K9", flight_numbers: "K9 661, L7 215", starts: "2030-10-11T12:10", ends: "2030-10-11T16:45", price_cents: 0, provider: "Lakeshore Air", confirmation: "DEMO4F" });
+  await book(breton, { kind: "flight", title: "Lakeshore Air home", leg_id: "home", from: "YQY", to: "ORD", airline: "K9", flight_numbers: "K9 661, L7 215", starts: "2030-10-11T12:10", ends: "2030-10-11T16:45", price_cents: 0, provider: "Lakeshore Air", confirmation: "DEMO4F", notes: "On the same ticket as the flight out." });
   await book(breton, { kind: "stay", title: "The Fiddle & Heron Inn", stay_id: "lake", hotel_key: key("The Fiddle & Heron Inn"), meals: "breakfast", room: "Lake view, king", starts: "2030-10-04T16:00", ends: "2030-10-11T10:00", price_cents: 116400, provider: "Booked direct", confirmation: "DEMO-771" });
   await book(breton, { kind: "car", title: "Small car", starts: "2030-10-04T16:15", ends: "2030-10-11T11:00", price_cents: 41200, provider: "Made-up Rentals", confirmation: "DEMO-CAR" });
   await book(breton, { kind: "activity", title: "Whale boat", starts: "2030-10-07T10:00", ends: "2030-10-07T13:00", price_cents: 15600, notes: "Dress for wind. Two pilot whales and a lot of gannets." });
@@ -361,7 +361,7 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
       "2031-01-10T21:30:00.000Z",
       async () => {
         await book(north, { kind: "flight", title: "Quillwing to Tromsø", leg_id: "out", from: "ORD", to: "TOS", airline: "Q8", flight_numbers: "Q8 418, K9 902", starts: "2031-03-07T18:15", ends: "2031-03-08T20:45", price_cents: 241_600, provider: "Quillwing", confirmation: "DEMO7Q" });
-        await book(north, { kind: "flight", title: "Quillwing home", leg_id: "home", from: "TOS", to: "ORD", airline: "K9", flight_numbers: "K9 903, Q8 417", starts: "2031-03-15T07:30", ends: "2031-03-15T15:05", price_cents: 0, provider: "Quillwing", confirmation: "DEMO7Q" });
+        await book(north, { kind: "flight", title: "Quillwing home", leg_id: "home", from: "TOS", to: "ORD", airline: "K9", flight_numbers: "K9 903, Q8 417", starts: "2031-03-15T07:30", ends: "2031-03-15T15:05", price_cents: 0, provider: "Quillwing", confirmation: "DEMO7Q", notes: "On the same ticket as the flight out." });
         await saveTrip(db, { id_or_slug: north.id, status: "booked" }, now());
       },
     ],

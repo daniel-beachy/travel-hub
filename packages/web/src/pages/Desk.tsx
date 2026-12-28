@@ -49,7 +49,7 @@ export function Desk() {
                     </div>
                     <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[12.5px] text-muted">
                       <span>
-                        Cheapest whole trip <span className="num text-ink">{money(t.best_total_cents)}</span>
+                        {t.status === "planning" ? "Cheapest whole trip" : "Whole trip"} <span className="num text-ink">{money(t.best_total_cents)}</span>
                       </span>
                       <span>
                         {t.has_brief ? (
@@ -68,8 +68,8 @@ export function Desk() {
                       <ul className="mt-1.5 grid gap-0.5 text-[12.5px]">
                         {t.findings.map((f) => (
                           <li key={f.id}>
-                            <span className="text-faint">{ago(f.updated_at)} · </span>
                             {f.title}
+                            <span className="text-faint"> · {ago(f.updated_at)}</span>
                           </li>
                         ))}
                       </ul>

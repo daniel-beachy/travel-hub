@@ -216,8 +216,10 @@ export function createApp(deps: AppDeps) {
     const series = c.req.query("series");
     if (!series) throw new InvalidInput("series is required");
     const days = Number(c.req.query("days") ?? 90);
-    const since = new Date(deps.now().getTime() - days * 86400_000).toISOString();
     const w = await getWatch(deps.db, Number(c.req.param("id")));
+    // Counted back from the last check: a watch that stopped months ago still has a chart.
+    const until = w.last_checked_at ? Math.min(Date.parse(w.last_checked_at), deps.now().getTime()) : deps.now().getTime();
+    const since = new Date(until - days * 86400_000).toISOString();
     return c.json({ history: await seriesHistory(deps.db, w.id, series, pricesSince(w, since)) });
   });
 

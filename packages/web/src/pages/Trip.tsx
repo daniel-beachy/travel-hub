@@ -297,7 +297,7 @@ function placesText(nights: number, places: RankedTrip["places"]): string {
   return [...places.map((p) => `${p.nights} ${p.label}`), ...(flying > 0 ? [`${flying} on overnight flights`] : [])].join(" · ");
 }
 
-const ROW = "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 text-[13px] sm:grid-cols-[7.5rem_minmax(0,1fr)_auto]";
+const ROW = "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 text-[13px] sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] lg:grid-cols-[10.5rem_minmax(0,1fr)_auto]";
 
 function RankedRow({ r, origins, rank, spec, sort, hotels }: { r: RankedTrip; origins: string[]; rank: number; spec: Spec; sort: "per_night" | "total"; hotels: HotelLookup }) {
   const b = r.breakdown;
@@ -450,7 +450,7 @@ function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Sp
           "tax",
         )}
       {s.refundable === "known" && sub("Refundable rate", `About ${spec?.hotels?.[s.hotel.key]?.refundable_pct ?? "?"}% more than Google's lowest${spec?.hotels?.[s.hotel.key]?.refundable_note ? ` (${spec.hotels[s.hotel.key]!.refundable_note})` : ""}`, s.refundable_cents, "refund")}
-      {s.refundable === "unknown" && <div className="text-[12px] text-faint sm:pl-[calc(9rem+0.75rem)]">Refundable rate not checked for this hotel: Google's lowest is often non-refundable.</div>}
+      {s.refundable === "unknown" && <div className="text-[12px] text-faint sm:pl-[8.25rem] lg:pl-[11.25rem]">Refundable rate not checked for this hotel: Google's lowest is often non-refundable.</div>}
       {s.food_cents > 0 && sub("Food", `Estimated ${money(spec?.food_per_day_cents ?? 0)} a day${s.meals === "breakfast" ? " less breakfast" : ""}; ${s.meals === "unknown" ? "meals not checked yet" : "not included in the rate"}`, s.food_cents, "food")}
       {tout && sub("Getting back", <>{s.label} → {tout.airport}{tout.note ? `: ${tout.note}` : ""}</>, tout.cents, "out")}
     </div>
@@ -669,7 +669,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                         )}
                         <span className={h.ruled_out ? "text-muted line-through" : ""}>{h.name}</span>
                         </div>
-                      {(h.booked || h.loved || h.ruled_out) && <div className="mt-0.5">{h.booked && <span className="chip mr-1.5 border-good align-middle text-[11px] text-good">Booked</span>}
+                      {(h.booked || h.loved || h.ruled_out) && <div className="my-1">{h.booked && <span className="chip mr-1.5 border-good align-middle text-[11px] text-good">Booked</span>}
                         {h.loved && !h.ruled_out && <span className="chip mr-1.5 border-good align-middle text-[11px] text-good">Loved</span>}
                         {h.ruled_out && (
                           <span className="chip mr-1.5 border-alert align-middle text-[11px] text-alert" title="One of you said no: left out of rankings and alerts">

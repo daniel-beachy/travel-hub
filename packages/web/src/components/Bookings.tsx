@@ -86,7 +86,7 @@ export function BookingsTab({ plan, slug }: { plan: TripPlan; slug: string }) {
         <Card title="Day by day">
           <ol className="divide-y divide-line-soft">
             {foldQuietDays(plan.days).map(({ d, until }) => (
-              <li key={d.date} className="grid gap-1 px-4 py-2.5 text-[13px] sm:grid-cols-[8.5rem_1fr]">
+              <li key={d.date} className="grid gap-1 px-4 py-2.5 text-[13px] sm:grid-cols-[11.5rem_1fr]">
                 <div className="font-medium">
                   {day(d.date)}
                   {until && <span className="font-normal text-muted"> – {day(until)}</span>}

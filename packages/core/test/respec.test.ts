@@ -162,3 +162,13 @@ describe("changing a trip", () => {
     expect((await out()).target_cents).toBe(30000);
   });
 });
+
+describe("a watch's chart", () => {
+  it("still shows its last prices long after the watch stopped", async () => {
+    const { deps, advance, out } = await watched();
+    const id = (await out()).id;
+    advance(24 * 150);
+    const shown = (await (await createApp(deps).request(`/api/watches/${id}/history?series=${FARE}`)).json()) as { history: unknown[] };
+    expect(shown.history).toHaveLength(4);
+  });
+});
