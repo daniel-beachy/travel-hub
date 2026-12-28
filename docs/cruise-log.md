@@ -35,6 +35,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 05:18 UTC | lock | B9
 2026-12-28 05:22 UTC | done | B9 | One today(deps) decides what day it is, in the computer's time zone, for deadlines, booking alerts, snoozed findings, the desk, the fit check, the guide and the dashboard; the demo is fixed to UTC so every visitor sees the same day. A test at 8 pm in New York on the last day of free cancellation failed on the old code, and another keeps the UTC shortcut from coming back. The whole test run also passes with the computer set to Los Angeles and Tokyo. No screenshots: nothing changed on screen but dates. Subagents: none
 2026-12-28 05:22 UTC | lock | B16
+2026-12-28 05:22 UTC | done | B16 | Findings, questions and deadlines of a done or archived trip no longer show on the desk; they come back with the trip, and items with no trip always show. The test failed on the old code. Subagents: none
+2026-12-28 05:22 UTC | lock | B21
 
 ## For the owner
 
