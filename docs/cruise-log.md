@@ -62,6 +62,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 07:06 UTC | lock | T13
 
 2026-12-28 07:22 UTC | done | T13 | Published (CI and Demo green, opened on the live demo). Bookings tab has "Ready to go?": passports, entry rules, names on tickets, insurance, rides, bags, clock changes, each with status, due date and source. Answers reopen when the trip changes; items due within 14 days become findings; flights abroad aren't ready to book until every passport is confirmed. New tools trip_readiness, answer_readiness, save_entry_rule; also in trip_plan and agency_context. Migrations travel:0007 and 0008 are taken; the next is 0009. 25 new tests. Seen at 1440, 1024 and 375 px, light and dark. Not checked: travel.state.gov, DOT and most other governments' sites refuse the cloud (403), so only the Schengen area, the UK and Canada have rules. Next is T14. Subagents: none
+2026-12-28 08:06 UTC | lock | T14
 
 ## For the owner
 
