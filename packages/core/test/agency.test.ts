@@ -225,3 +225,58 @@ describe("presentation files", () => {
     expect((await app.request(`${base}/photos/..%2F..%2Fx.jpg`)).status).toBe(400);
   });
 });
+
+describe("every trip's presentations", () => {
+  type Listed = { trips: { trip: { slug: string; name: string; status: string }; presentations: { folder: string; title: string; modified: string }[] }[] };
+  /** Like memNotebook, with a time per file. */
+  const dated = (files: Record<string, Record<string, [text: string, modified: string]>>): NotebookStore => ({
+    ...memNotebook(Object.fromEntries(Object.entries(files).map(([f, all]) => [f, Object.fromEntries(Object.entries(all).map(([p, [text]]) => [p, text]))]))),
+    list: async (f) => Object.entries(files[f] ?? {}).map(([path, [text, modified]]) => ({ path, size: text.length, modified })),
+  });
+  const list = async (deps: Awaited<ReturnType<typeof setup>>["deps"], notebook?: NotebookStore) => {
+    const res = await createApp({ ...deps, notebook }).request("/api/presentations");
+    expect(res.status).toBe(200);
+    return ((await res.json()) as Listed).trips;
+  };
+
+  it("is empty without a trips folder, without trips, and when no trip has one", async () => {
+    const { deps } = await setup();
+    expect(await list(deps)).toEqual([]);
+    expect(await list(deps, memNotebook({}))).toEqual([]);
+    const { trip } = await saveTrip(deps.db, { name: "Test trip", spec }, deps.now());
+    expect(await list(deps, memNotebook({ [trip.slug]: { "brief.md": "# Brief", "research/a.md": "# A" }, "no-such-trip": { "talk/index.html": "<html></html>" } }))).toEqual([]);
+  });
+
+  it("lists one as its trip does, and each opens", async () => {
+    const { deps } = await setup();
+    const { trip } = await saveTrip(deps.db, { name: "Test trip", spec }, deps.now());
+    const notebook = memNotebook({ [trip.slug]: { "talk/index.html": "<h1>Three hotels</h1>", "talk/README.md": "# Where to stay\n\nThree hotels side by side." } });
+    const [only, ...rest] = await list(deps, notebook);
+    expect(rest).toEqual([]);
+    expect(only!.trip).toMatchObject({ slug: trip.slug, name: "Test trip", status: "planning" });
+    expect(only!.presentations).toEqual((await tripNotebook(notebook, trip)).presentations);
+    expect(only!.presentations).toEqual([expect.objectContaining({ folder: "talk", title: "Where to stay", summary: "Three hotels side by side." })]);
+    const page = await createApp({ ...deps, notebook }).request(`/api/trips/${only!.trip.slug}/presentation/${only!.presentations[0]!.folder}/`);
+    expect(await page.text()).toContain("Three hotels");
+  });
+
+  it("puts the trip with the newest one first, newest first within it, archived trips too", async () => {
+    const { deps } = await setup();
+    const { trip: a } = await saveTrip(deps.db, { name: "Trip A", spec }, deps.now());
+    const { trip: b } = await saveTrip(deps.db, { name: "Trip B", spec }, deps.now());
+    const { trip: c } = await saveTrip(deps.db, { name: "Trip C", spec }, deps.now());
+    await saveTrip(deps.db, { id_or_slug: c.slug, status: "archived" }, deps.now());
+    const notebook = dated({
+      [a.slug]: { "first/index.html": ["x", "2029-10-01T00:00:00Z"], "third/index.html": ["x", "2029-12-01T00:00:00Z"], "second/index.html": ["x", "2029-11-01T00:00:00Z"] },
+      // Newer notes beside an old page don't make the page newer.
+      [b.slug]: { "talk/index.html": ["x", "2029-09-01T00:00:00Z"], "talk/README.md": ["# Talk", "2029-12-30T00:00:00Z"] },
+      [c.slug]: { "talk/index.html": ["x", "2029-12-15T00:00:00Z"] },
+    });
+    const trips = await list(deps, notebook);
+    expect(trips.map((t) => [t.trip.name, t.trip.status, t.presentations.map((p) => p.folder)])).toEqual([
+      ["Trip C", "archived", ["talk"]],
+      ["Trip A", "planning", ["third", "second", "first"]],
+      ["Trip B", "planning", ["talk"]],
+    ]);
+  });
+});

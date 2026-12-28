@@ -60,6 +60,16 @@ export interface NotebookFile {
   modified: string;
 }
 
+/** A page made for showing a trip's options, in a folder of its own beside the notes: <folder>/index.html. */
+export interface Presentation {
+  folder: string;
+  title: string;
+  summary: string;
+  artifact_url: string | null;
+  has_html: boolean;
+  modified: string;
+}
+
 export interface Notebook {
   folder: string | null;
   /** Absolute path of the trip's folder (for agents and "open in Finder"). */
@@ -70,7 +80,8 @@ export interface Notebook {
   bookings: string | null;
   readme: string | null;
   research: NotebookFile[];
-  presentations: { folder: string; title: string; summary: string; artifact_url: string | null; has_html: boolean; modified: string }[];
+  /** Newest first. */
+  presentations: Presentation[];
   other: NotebookFile[];
 }
 
@@ -137,13 +148,8 @@ export async function tripNotebook(store: NotebookStore | undefined, trip: Trip)
   const read = (p: string) => (files.some((f) => f.path === p) ? store.read(folder, p) : Promise.resolve(null));
   const nb: Notebook = { ...empty, folder, path: store.where(folder), brief: await read("brief.md"), journal: await read("journal.md"), bookings: await read("bookings.md"), readme: await read("README.md") };
   const main = new Set(["brief.md", "journal.md", "bookings.md", "README.md"]);
-  const presDirs = new Set<string>();
   for (const f of files) {
-    if (!f.path.endsWith(".md")) {
-      if (f.path.endsWith("/index.html")) presDirs.add(f.path.split("/")[0]!);
-      continue;
-    }
-    if (main.has(f.path)) continue;
+    if (!f.path.endsWith(".md") || main.has(f.path)) continue;
     const text = (await store.read(folder, f.path)) ?? "";
     const d = describe(f.path, text, f.size, f.modified);
     if (f.path.startsWith("research/")) nb.research.push(d);
@@ -151,15 +157,39 @@ export async function tripNotebook(store: NotebookStore | undefined, trip: Trip)
   }
   // The research folder's own README is its index: list it first.
   nb.research.sort((a, b) => Number(b.path === "research/README.md") - Number(a.path === "research/README.md") || a.path.localeCompare(b.path));
-  for (const dir of presDirs) {
+  nb.presentations = await presentationsIn(store, folder, files);
+  return nb;
+}
+
+/** The presentations in one trip's folder, newest first. */
+async function presentationsIn(store: NotebookStore, folder: string, files: Awaited<ReturnType<NotebookStore["list"]>>): Promise<Presentation[]> {
+  const out: Presentation[] = [];
+  for (const html of files) {
+    if (!html.path.endsWith("/index.html")) continue;
+    const dir = html.path.split("/")[0]!;
     const readme = files.find((f) => f.path === `${dir}/README.md`);
-    const html = files.find((f) => f.path === `${dir}/index.html`)!;
     const text = readme ? ((await store.read(folder, readme.path)) ?? "") : "";
     const d = describe(`${dir}/README.md`, text, readme?.size ?? 0, readme?.modified ?? html.modified);
     const url = /https:\/\/claude\.ai\/artifact\/[\w-]+/.exec(text)?.[0] ?? null;
-    nb.presentations.push({ folder: dir, title: readme ? d.title : dir, summary: d.summary, artifact_url: url, has_html: true, modified: html.modified });
+    out.push({ folder: dir, title: readme ? d.title : dir, summary: d.summary, artifact_url: url, has_html: true, modified: html.modified });
   }
-  return nb;
+  return out.sort((a, b) => b.modified.localeCompare(a.modified) || a.folder.localeCompare(b.folder));
+}
+
+export interface TripPresentations {
+  trip: { id: number; slug: string; name: string; status: Trip["status"] };
+  presentations: Presentation[];
+}
+
+/** Every trip that has presentations, the trip with the newest one first. */
+export async function allPresentations(store: NotebookStore | undefined, trips: Trip[]): Promise<TripPresentations[]> {
+  const out: TripPresentations[] = [];
+  for (const trip of store ? trips : []) {
+    const folder = await tripFolder(store!, trip);
+    const presentations = folder ? await presentationsIn(store!, folder, await store!.list(folder)) : [];
+    if (presentations.length) out.push({ trip: { id: trip.id, slug: trip.slug, name: trip.name, status: trip.status }, presentations });
+  }
+  return out.sort((a, b) => b.presentations[0]!.modified.localeCompare(a.presentations[0]!.modified) || a.trip.name.localeCompare(b.trip.name));
 }
 
 /** One file from the trip's folder, for the dashboard. */

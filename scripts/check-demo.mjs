@@ -71,7 +71,7 @@ await page.goto(`${origin}${base}/`);
 await settle(page);
 const { trips } = await api("/api/trips?archived=1");
 const { watches } = await api("/api/watches");
-const routes = ["/", "/trips", "/watches", "/health", "/alerts", "/setup", "/no-such-page"];
+const routes = ["/", "/trips", "/presentations", "/watches", "/health", "/alerts", "/setup", "/no-such-page"];
 for (const t of trips) routes.push(`/trips/${t.slug}`, ...["bookings", "packing", "plan", "team"].map((tab) => `/trips/${t.slug}?tab=${tab}`));
 for (const w of watches) routes.push(`/watches/${w.id}`);
 await page.context().close();

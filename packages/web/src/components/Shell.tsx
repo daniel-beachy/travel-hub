@@ -3,11 +3,12 @@ import { Link, NavLink } from "react-router";
 import { type Alert, DEMO } from "../api.ts";
 import { DemoNote } from "../demo/DemoNote.tsx";
 import { useGet } from "../lib/hooks.ts";
-import { BellIcon, DeskIcon, EyeIcon, GearIcon, HealthIcon, MoonIcon, SunIcon, TripIcon } from "./icons.tsx";
+import { BellIcon, DeskIcon, EyeIcon, GearIcon, HealthIcon, MoonIcon, SlidesIcon, SunIcon, TripIcon } from "./icons.tsx";
 
 const NAV = [
   { to: "/", label: "Desk", icon: DeskIcon, phone: true },
   { to: "/trips", label: "Trips", icon: TripIcon, phone: true },
+  { to: "/presentations", label: "Presentations", icon: SlidesIcon, phone: false },
   { to: "/watches", label: "Watches", icon: EyeIcon, phone: false },
   { to: "/health", label: "Health", icon: HealthIcon, phone: true },
   { to: "/alerts", label: "Alerts", icon: BellIcon, phone: true },

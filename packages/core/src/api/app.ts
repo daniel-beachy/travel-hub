@@ -8,7 +8,7 @@ import { type Deps, NAMESPACE } from "../deps.ts";
 import { agencyDesk, hubHealth } from "../desk.ts";
 import { tripGuide } from "../guide.ts";
 import { setHotelFeedback, type Verdict } from "../hotels.ts";
-import { assetType, notebookFile, safeFolder, tripFolder, tripNotebook } from "../notebook.ts";
+import { allPresentations, assetType, notebookFile, safeFolder, tripFolder, tripNotebook } from "../notebook.ts";
 import { tripOverview } from "../overview.ts";
 import { decidePackingProposal, getPackingFiles, loadPacking, markPacking, savePackingDebrief, setPackingFiles, setPackingOptions } from "../packing.ts";
 import { pageState } from "../pages.ts";
@@ -181,6 +181,9 @@ export function createApp(deps: AppDeps) {
     const trip = await getTrip(deps.db, c.req.param("id"));
     return c.json(await notebookFile(deps.notebook, trip, c.req.query("path") ?? ""));
   });
+
+  /** Every trip's presentations, archived trips' too. */
+  app.get("/presentations", async (c) => c.json({ trips: await allPresentations(deps.notebook, await listTrips(deps.db, { includeArchived: true })) }));
 
   /**
    * A presentation, opened from the trip's notebook. The page lives at …/presentation/<dir>/ (with the slash,

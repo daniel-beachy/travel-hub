@@ -1,10 +1,11 @@
 import type { RankedTrip, Tier, TripOverview } from "@travel-hub/core";
 import { useState } from "react";
-import { docLink, type TripTeam } from "../api.ts";
+import type { TripTeam } from "../api.ts";
 import { ago, dayShort, plural } from "../lib/format.ts";
 import { useMoney } from "../lib/money.ts";
 import { useGet } from "../lib/hooks.ts";
 import { Markdown } from "./Markdown.tsx";
+import { PresentationList } from "./PresentationList.tsx";
 import { Card, Empty, ErrorNote, Loading } from "./Shell.tsx";
 import { FindingCard, QuestionCard, RunList, TellTeam } from "./Team.tsx";
 
@@ -180,25 +181,7 @@ export function PlanTab({ slug }: { slug: string }) {
       {nb.bookings && <Doc title="Bookings" text={nb.bookings} empty="" />}
       {nb.presentations.length > 0 && (
         <Card title="Presentations">
-          <ul className="divide-y divide-line-soft">
-            {nb.presentations.map((p) => (
-              <li key={p.folder} className="px-4 py-3">
-                <div className="font-medium">{p.title}</div>
-                {p.summary && <p className="mt-0.5 text-[12.5px] text-muted">{p.summary}</p>}
-                <div className="mt-1.5 flex flex-wrap gap-x-4 text-[12.5px]">
-                  <a className="tap text-accent hover:underline" {...docLink(`/api/trips/${encodeURIComponent(slug)}/presentation/${encodeURIComponent(p.folder)}/`)}>
-                    Open the saved copy
-                  </a>
-                  {p.artifact_url && (
-                    <a className="tap text-accent hover:underline" href={p.artifact_url} target="_blank" rel="noreferrer">
-                      Open on Claude (with your votes)
-                    </a>
-                  )}
-                  <span className="text-faint">updated {ago(p.modified)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <PresentationList slug={slug} items={nb.presentations} />
         </Card>
       )}
       {nb.research.length > 0 && (

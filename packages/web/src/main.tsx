@@ -6,6 +6,7 @@ import { NotFound, Shell } from "./components/Shell.tsx";
 import { Alerts } from "./pages/Alerts.tsx";
 import { Desk } from "./pages/Desk.tsx";
 import { Health } from "./pages/Health.tsx";
+import { Presentations } from "./pages/Presentations.tsx";
 import { Setup } from "./pages/Setup.tsx";
 import { Trip } from "./pages/Trip.tsx";
 import { Trips } from "./pages/Trips.tsx";
@@ -25,6 +26,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/trips" element={<Trips />} />
             <Route path="/health" element={<Health />} />
             <Route path="/trips/:id" element={<Trip />} />
+            <Route path="/presentations" element={<Presentations />} />
             <Route path="/watches" element={<Watches />} />
             <Route path="/watches/:id" element={<WatchPage />} />
             <Route path="/alerts" element={<Alerts />} />
