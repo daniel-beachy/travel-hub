@@ -144,4 +144,18 @@ ALTER TABLE watches ADD COLUMN off_reason TEXT;
 ALTER TABLE checks ADD COLUMN searches INTEGER;
 `,
   },
+  {
+    // `priced`: how many checks found a price (`observations` counts the others too). `low_alerted_cents`: the low a
+    // new one is measured from. Series that already have a baseline start from their low, so nothing alerts at once.
+    id: "watch:0009_low_alerted",
+    sql: `
+ALTER TABLE series ADD COLUMN priced INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE series ADD COLUMN low_alerted_cents INTEGER;
+UPDATE series SET priced = (
+  SELECT count(*) FROM observations o JOIN watches w ON w.id = o.watch_id
+  WHERE o.watch_id = series.watch_id AND o.series = series.series AND o.price_cents IS NOT NULL AND o.observed_at >= COALESCE(w.prices_from, '')
+);
+UPDATE series SET low_alerted_cents = low_cents;
+`,
+  },
 ];

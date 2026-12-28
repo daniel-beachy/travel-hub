@@ -130,7 +130,7 @@ export interface StayWatchParams {
   pairs: { check_in: string; check_out: string }[];
   adults: number;
   currency?: string;
-  /** Hotel keys to always price (looked up one by one if the search misses them) and to alert on. */
+  /** Hotel keys to always price (for two adults, looked up one by one if the search misses them) and to alert on. */
   shortlist?: string[];
 }
 
@@ -143,6 +143,9 @@ export function parseStaySeries(series: string): { key: string; check_in: string
   const [key, check_in, check_out] = series.split("|");
   return key && isDate(check_in) && isDate(check_out) ? { key, check_in, check_out } : null;
 }
+
+/** Whom the price of a hotel looked up on its own is for: the tool has no option for the party's size, and Google assumes two. */
+const LOOKUP_ADULTS = 2;
 
 /** Pause between hotel searches, and the longest it grows to when Google says to slow down (HTTP 429). */
 const GAP_MS = 1000;
@@ -162,6 +165,7 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log" | "now" 
     const quotes: Quote[] = [];
     const errors: string[] = [];
     const failed: string[] = [];
+    const unpriced = new Set<string>();
     let calls = 0;
     let gap = GAP_MS;
     let refused = 0;
@@ -206,9 +210,15 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log" | "now" 
       for (const o of await ask(`${p.query} ${pair.check_in}`, `${pair.check_in}|${pair.check_out}`, () => searchStays(deps, { query: p.query, ...pair, adults: p.adults, currency: p.currency }))) push(o);
       for (const key of shortlist) {
         if (seen.has(key)) continue;
+        if (p.adults !== LOOKUP_ADULTS) {
+          unpriced.add(key);
+          continue;
+        }
         for (const o of await ask(`${key} ${pair.check_in}`, staySeries(key, pair.check_in, pair.check_out), async () => parseStays(await stayDetails(deps, { key, ...pair, currency: p.currency }), pair.check_in, pair.check_out, p.currency))) push(o);
       }
     }
+    if (unpriced.size)
+      deps.log?.(`  not in every search, so left unpriced there: ${[...unpriced].join(", ")}. Looking a hotel up on its own gives the price for ${LOOKUP_ADULTS}, not for ${p.adults} adults`);
     if (quotes.length === 0 && errors.length > 0) throw new Error(errors.slice(0, 3).join("; "));
     if (errors.length) deps.log?.(`  ${errors.length} stay searches failed${refused >= GIVE_UP_AFTER ? "; Google asked to slow down, so the rest waits for the next check" : ""}: ${errors[0]}`);
     return { provider: "stays", quotes, failed, searches: pairs.length };
