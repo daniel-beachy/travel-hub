@@ -1,4 +1,4 @@
-import { today } from "./dates.ts";
+import { daysBetween, today } from "./dates.ts";
 import { type Alert, type Freshness, listAlerts, listWatches, type SeriesRow, type Watch } from "@travel-hub/watch";
 import { tripPicks } from "./agency.ts";
 import { type Booking, bookedParts, listBookings, type TripPlan, tripPlan } from "./bookings.ts";
@@ -48,7 +48,7 @@ export interface HotelRow {
   loved: boolean;
   /** The owners' booked hotel for this stay. */
   booked: boolean;
-  /** By check-in date: the stay's total and nightly price for that check-in. */
+  /** By "check_in|check_out": the stay's total and nightly price for exactly those nights. */
   prices: Record<
     string,
     {
@@ -65,6 +65,13 @@ export interface HotelRow {
   >;
 }
 
+/** One check-in day, with the check-out its best trip uses. Other lengths are in each hotel's `prices`. */
+export interface StayDates {
+  check_in: string;
+  check_out: string;
+  nights: number;
+}
+
 export interface TripOverview {
   trip: Trip;
   ranking: RankResult;
@@ -72,7 +79,7 @@ export interface TripOverview {
   tiers: Tier[];
   picks: HotelPick[];
   legs: { id: string; label: string; watch: Watch | null; fares: FareCell[] }[];
-  stays: { id: string; label: string; watch: Watch | null; check_ins: string[]; hotels: HotelRow[]; booking: Booking | null }[];
+  stays: { id: string; label: string; watch: Watch | null; dates: StayDates[]; hotels: HotelRow[]; booking: Booking | null }[];
   alerts: Alert[];
   /** Bookings, the day-by-day plan and the fit check. */
   plan: TripPlan;
@@ -99,6 +106,23 @@ function fareCell(r: SeriesRow, maxLayoverHours: number | null, times: LegTimes 
     older_seen_at: fresh.older(r) ? r.last_seen_at : null,
     deal,
   };
+}
+
+/**
+ * The check-out to show for each check-in: the one the best trip checking in that day uses, or, when no trip
+ * does, the one closest in nights to the best trip's stay.
+ */
+function stayDates(pairs: { check_in: string; check_out: string }[], ranking: RankResult, stayId: string): StayDates[] {
+  const best = ranking.options[0]?.stays.find((s) => s.stay_id === stayId);
+  const byCheckIn = new Map<string, StayDates[]>();
+  for (const p of pairs) byCheckIn.set(p.check_in, [...(byCheckIn.get(p.check_in) ?? []), { check_in: p.check_in, check_out: p.check_out, nights: daysBetween(p.check_in, p.check_out) }]);
+  return [...byCheckIn.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([checkIn, choices]) => {
+      const off = (d: StayDates) => (best ? Math.abs(d.nights - best.nights) : 0);
+      const nearest = [...choices].sort((a, b) => off(a) - off(b) || a.nights - b.nights)[0]!;
+      return choices.find((d) => d.check_out === ranking.check_outs[stayId]?.[checkIn]) ?? nearest;
+    });
 }
 
 /** Everything the dashboard and Claude need about one trip. */
@@ -131,7 +155,7 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now" | "timeZone">, 
   for (const stay of trip.spec.stays) {
     const watch = byOwner.get(`${tripOwner(trip.id)}stay:${stay.id}`) ?? null;
     const hotels = new Map<string, HotelRow>();
-    const checkIns = new Set<string>();
+    const pairs = new Map<string, { check_in: string; check_out: string }>();
     if (watch) {
       const rated = await rateWatch(deps.db, watch, trip.spec.travelers, deps.now());
       const rows = rated.rows;
@@ -139,7 +163,8 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now" | "timeZone">, 
         const s = parseStaySeries(r.series);
         const o = r.last_detail as StayOption | null;
         if (!s || !o) continue;
-        checkIns.add(s.check_in);
+        const nights = `${s.check_in}|${s.check_out}`;
+        pairs.set(nights, s);
         let h = hotels.get(s.key);
         if (!h) {
           const shortlisted = (stay.shortlist ?? []).includes(s.key);
@@ -162,7 +187,7 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now" | "timeZone">, 
         }
         if (o.fid && !h.links.google_maps?.includes("cid=")) h.links = { ...h.links, ...hotelLinks({ key: s.key, name: o.name, fid: o.fid, query: stay.query }), ...(profiles.get(s.key)?.links ?? {}) };
         const current = rated.fresh.current(r);
-        h.prices[s.check_in] = {
+        h.prices[nights] = {
           total_cents: current ? r.last_price_cents : null,
           nightly_cents: current ? o.nightly_cents : null,
           nightly_with_taxes_cents: current ? (o.nightly_with_taxes_cents ?? null) : null,
@@ -181,7 +206,7 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now" | "timeZone">, 
       const min = (h: HotelRow) => Math.min(...Object.values(h.prices).map((p) => p.nightly_cents ?? Number.POSITIVE_INFINITY));
       return min(a) - min(b);
     });
-    stays.push({ id: stay.id, label: stay.label, watch, check_ins: [...checkIns].sort(), hotels: sorted, booking: booked.stays.get(stay.id) ?? null });
+    stays.push({ id: stay.id, label: stay.label, watch, dates: stayDates([...pairs.values()], ranking, stay.id), hotels: sorted, booking: booked.stays.get(stay.id) ?? null });
   }
 
   const alerts = await listAlerts(deps.db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id), limit: 20 });

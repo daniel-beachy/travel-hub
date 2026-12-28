@@ -158,6 +158,8 @@ export interface RankResult {
   grid: { date: string; from: string; total_cents: number | null; key: string | null }[];
   /** The cheapest option for each trip length, shortest first. */
   by_length: { nights: number; total_cents: number; per_night_cents: number; places: Place[]; key: string }[];
+  /** By stay id, then check-in: the check-out of the best option that checks in that day. */
+  check_outs: Record<string, Record<string, string>>;
   missing: Record<string, string[]>;
   checked_at: RankInputs["checked_at"];
   notes: string[];
@@ -377,6 +379,12 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
     .sort((a, b) => a.nights - b.nights)
     .map((r) => ({ nights: r.nights, total_cents: r.total_cents, per_night_cents: r.per_night_cents, places: r.places, key: r.key }));
   if ((opts.sort ?? "per_night") === "per_night") results.sort((a, b) => a.per_night_cents - b.per_night_cents || a.total_cents - b.total_cents);
+  const check_outs: RankResult["check_outs"] = {};
+  for (const r of results)
+    for (const s of r.stays) {
+      check_outs[s.stay_id] ??= {};
+      check_outs[s.stay_id]![s.check_in] ??= s.check_out;
+    }
   for (const leg of legs) {
     const b = inputs.booked?.legs.get(leg.id);
     if (b) notes.push(`${leg.label}: booked (${b.title}), priced at what you paid${unpaidNote(spec, b)}.`);
@@ -421,6 +429,7 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
     combinations,
     grid,
     by_length,
+    check_outs,
     missing: Object.fromEntries(inputs.missing),
     checked_at: inputs.checked_at,
     notes,

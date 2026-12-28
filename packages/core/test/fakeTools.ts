@@ -9,7 +9,7 @@ export function fakeTools(state: {
   failPairs?: Set<string>;
   /** Google's typical range per "FROM-TO-DATE", in dollars for the party. */
   insights?: Record<string, { low: number; high: number; usual: number }>;
-  /** Google's "N% less than usual" per hotel name. */
+  /** Google's "N% less than usual" per hotel name, or per "name|check_in|check_out". */
   deals?: Record<string, number>;
   /** Google's nightly price with taxes per hotel name. */
   withTaxes?: Record<string, number>;
@@ -85,7 +85,7 @@ export function fakeTools(state: {
             star_class: 4,
             overall_rating: state.ratings?.[name] ?? (name === "Cheap Inn" ? 3.2 : 4.5),
             review_count: 100,
-            deal_pct: state.deals?.[name] ?? null,
+            deal_pct: state.deals?.[`${name}|${ci}|${co}`] ?? state.deals?.[name] ?? null,
             display_price_with_taxes: state.withTaxes?.[name] ?? null,
             fid: `0x1:0x${(name.length * 4096).toString(16)}`,
             rate_dates: { check_in: ci, check_out: co },

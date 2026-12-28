@@ -149,7 +149,7 @@ function briefRanked(r: RankedTrip, travelers: number, look: ReturnType<typeof o
         check_out: s.check_out,
         nights: s.nights,
         hotel: briefStay(s.hotel),
-        deal: briefDeal(h?.prices[s.check_in]?.deal),
+        deal: briefDeal(h?.prices[`${s.check_in}|${s.check_out}`]?.deal),
         meals: s.meals,
         taxes_cents: s.taxes_cents,
         taxes_source: s.taxes_source,
@@ -462,7 +462,7 @@ export const TOOLS: Tool[] = [
   {
     name: "trip_overview",
     description:
-      "One saved trip: its spec, the best door-to-door combinations with full breakdowns (flights with stops, layovers and times; bags, transfers, hotel, taxes, food), sorted by cost per night away (or by total), the cheapest option for each trip length, the date grid (cheapest total per first-leg date and origin), each leg's current fare per route and day, the shortlisted hotels' prices per check-in, hotels off the shortlist that are far under their usual price, and recent alerts. " +
+      "One saved trip: its spec, the best door-to-door combinations with full breakdowns (flights with stops, layovers and times; bags, transfers, hotel, taxes, food), sorted by cost per night away (or by total), the cheapest option for each trip length, the date grid (cheapest total per first-leg date and origin), each leg's current fare per route and day, the shortlisted hotels' prices per \"check_in|check_out\", hotels off the shortlist that are far under their usual price, and recent alerts. " +
       "Every fare and hotel price carries a deal rating: verdict (great, good, typical, high, unknown), under_usual_pct (vs Google's usual price, else its own median) and a one-line summary (Google's season-aware typical range or \"less than usual\", the hub's own history, nearby dates). " +
       "older_seen_at on a price: the latest search for it failed, so this is the price seen then; after two days it stops counting (price null, listed in missing_prices). " +
       "Hotels carry links for photos and reviews (google_photos, google_maps, tripadvisor) and their research profile (set_hotel_info). Ranking options narrow the result.",
@@ -491,8 +491,8 @@ export const TOOLS: Tool[] = [
       const look = overviewLookups(o);
       const pricesBrief = (prices: TripOverview["stays"][number]["hotels"][number]["prices"]) =>
         Object.fromEntries(
-          Object.entries(prices).map(([ci, p]) => [
-            ci,
+          Object.entries(prices).map(([dates, p]) => [
+            dates,
             { total_cents: p.total_cents, nightly_cents: p.nightly_cents, nightly_with_taxes_cents: p.nightly_with_taxes_cents, nights: p.nights, low_cents: p.low_cents, older_seen_at: p.older_seen_at ?? undefined, deal: briefDeal(p.deal) },
           ]),
         );
@@ -573,7 +573,9 @@ export const TOOLS: Tool[] = [
                 name: h.name,
                 rating: h.rating,
                 stars: h.stars,
-                check_in: best![0],
+                check_in: best![0].split("|")[0],
+                check_out: best![0].split("|")[1],
+                nights: best![1].nights,
                 nightly_cents: best![1].nightly_cents,
                 nightly_with_taxes_cents: best![1].nightly_with_taxes_cents,
                 deal: briefDeal(best![1].deal),
