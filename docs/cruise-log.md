@@ -43,6 +43,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 06:09 UTC | lock | B11
 2026-12-28 06:13 UTC | done | B11 | Days that are over are skipped and leave the ranking; when none are left the watch goes off and says why, on Watches, Health and in the tools. February 30 is refused. A flight may land one calendar day before it leaves, and the plan counts the night that happens twice. Also: fewer days left no longer looks like a breaking price source (migration watch:0008). 4 of 6 tests failed on the old code; the others are guards. Watches and Health seen with made-up past dates at 1440, 1024 and 375 px, light and dark. Not covered: a hotel stay that starts the day before the arrival window, after a flight that lands the calendar day before. Subagents: none
 2026-12-28 06:13 UTC | lock | B12
+2026-12-28 06:15 UTC | done | B12 | A new low is measured from the last one that alerted (or the baseline), so a slow slide counts once it adds up; the baseline is three prices, not three checks; a shortlisted hotel missing from the search is looked up on its own only for two adults, else it stays unpriced and the log says why. Migration watch:0009 starts existing series from their low, so nothing alerts on update. 3 of 6 new tests failed on the old code; the others are guards. Nothing changed on screen; check:demo passes. Not checked: the real lookup tool. Subagents: none
+2026-12-28 06:15 UTC | lock | B13
 
 ## For the owner
 
