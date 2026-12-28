@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ALL_MIGRATIONS, agencyDesk, allWork, hubHealth, listFindings, listQuestions, listRuns, loadPacking, runUsage, tripNotebook, tripOverview, usageSummary } from "@travel-hub/core";
+import { ALL_MIGRATIONS, agencyDesk, allPresentations, allWork, hubHealth, listFindings, listQuestions, listRuns, listTrips, loadPacking, runUsage, tripNotebook, tripOverview, usageSummary } from "@travel-hub/core";
 import { listAlerts, migrate } from "@travel-hub/watch";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { memoryNotebook } from "../../web/src/demo/notebook.ts";
@@ -189,5 +189,36 @@ describe("the demo's trips", () => {
       for (const f of Object.values(world.notebook[trip.slug]!)) expect(f.modified < AS_OF).toBe(true);
     }
     expect((await tripNotebook(memoryNotebook(world.notebook), world.trips.crete)).research.map((r) => r.title)).toEqual(["Days on Crete", "Hotels in and around Chania"]);
+  });
+
+  it("have two presentations, with nothing to load and the hub's own prices", async () => {
+    const at = { db: db.driver, now, timeZone: "UTC", notebook: memoryNotebook(world.notebook) };
+    const listed = await allPresentations(at.notebook, await listTrips(db.driver, { includeArchived: true }));
+    expect(listed.map((t) => [t.trip.slug, t.presentations.map((p) => p.title)])).toEqual([
+      [world.trips.crete.slug, ["Four places to sleep in Chania"]],
+      [world.trips.north.slug, ["Three ways to see the northern lights"]],
+    ]);
+    const html = (trip: "crete" | "north", dir: string) => world.notebook[world.trips[trip].slug]![`${dir}/index.html`]!.text;
+    for (const text of [html("crete", "hotels"), html("north", "lights")]) {
+      expect(text).toMatch(/made-up trip/i);
+      // Opened from memory in the demo: no address of any kind, inside or outside.
+      expect(text).not.toMatch(/https?:|url\((?!#)|@import|<(img|link|iframe)(?! rel="icon" href="data:,")|<script src/);
+      expect(text).not.toMatch(/undefined|NaN|\[object/);
+      const ids = [...text.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const [, id] of text.matchAll(/(?:url\(|href=")#([\w-]+)/g)) expect(ids).toContain(id);
+    }
+    // The whole trips on the page are the ones in the research note written with it, and each bar adds up to its total.
+    const note = world.notebook[world.trips.crete.slug]!["research/hotels.md"]!.text;
+    const rows = [...html("crete", "hotels").matchAll(/<tr><th scope="row">([^<]+)<\/th>(.*?)<\/tr>/g)];
+    expect(rows).toHaveLength(4);
+    for (const [, name, cells] of rows) {
+      const cents = amounts(cells!.replace(/ title="[^"]*"/g, ""));
+      expect(cents.slice(0, 3).reduce((a, b) => a + b, 0), name).toBe(cents[3]);
+      expect(amounts(note.split("\n").find((l) => l.includes(name!))!)[1], name).toBe(cents[3]);
+    }
+    // The outing that was booked is the one the other page recommends, at its price.
+    const lights = (await tripOverview(at, world.trips.north.id)).plan.bookings.find((b) => b.title === "Northern lights by minibus")!;
+    expect(amounts(html("north", "lights"))[0]).toBe(lights.price_cents);
   });
 });

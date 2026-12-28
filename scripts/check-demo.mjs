@@ -265,6 +265,26 @@ await Promise.all([
     const [tab] = await Promise.all([p.waitForEvent("popup"), p.getByRole("link", { name: "Open the guide" }).click()]);
     await tab.getByText("Hotel Polar Teacup").first().waitFor({ timeout: 5000 });
   }),
+  walk("open a presentation from the page that lists them, and use it", "/presentations", async (p) => {
+    await p.setViewportSize({ width: 375, height: 800 }); // where the links are closest together
+    const open = async (title) => {
+      const [tab] = await Promise.all([p.waitForEvent("popup"), p.locator("li", { hasText: title }).getByRole("link", { name: "Open the saved copy" }).click()]);
+      await tab.getByRole("heading", { level: 1, name: title }).waitFor({ timeout: 5000 });
+      tab.on("pageerror", (e) => problems.push(`${title}: ${e}`));
+      for (const width of [375, 1440]) {
+        await tab.setViewportSize({ width, height: 900 });
+        if (await tab.evaluate(() => document.documentElement.scrollWidth > innerWidth)) problems.push(`${title}: wider than the window at ${width} px`);
+      }
+      return tab;
+    };
+    const hotels = await open("Four places to sleep in Chania");
+    await hotels.getByRole("button", { name: "Walk to the old town" }).click();
+    await hotels.getByText("Harbour Thimble House and Salt Button Hotel have that.").waitFor({ timeout: 5000 });
+    await hotels.getByRole("link", { name: /Tortoise Moon/ }).click();
+    const lights = await open("Three ways to see the northern lights");
+    await lights.getByRole("button", { name: "Overcast" }).click();
+    await lights.getByText("Stay in the sauna.").waitFor({ timeout: 5000 });
+  }),
   walk("start over with a reload", "/", async (p) => {
     await p.getByRole("button", { name: "Skip" }).first().click();
     await sees(p, "3 items");
