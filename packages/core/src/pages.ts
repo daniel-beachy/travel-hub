@@ -1,4 +1,4 @@
-import { type Alert, addAlert, first, getWatch, InvalidInput, type Provider, type SqlDriver, setActive, skipPush, upsertWatch, type Watch } from "@travel-hub/watch";
+import { type Alert, addAlert, first, getWatch, InvalidInput, type Provider, type SqlDriver, setPaused, setWanted, skipPush, upsertWatch, type Watch } from "@travel-hub/watch";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { type Trip, tripOwner } from "./trips.ts";
 
@@ -152,13 +152,15 @@ export async function savePageWatch(
     { namespace: NAMESPACE, kind: "page", label: `${trip.name}: ${name}`, params: params as unknown as Record<string, unknown>, owner_ref: `${tripOwner(trip.id)}page:${slug(name)}`, interval_minutes: Math.round(hours * 60), active: true },
     deps.now(),
   );
-  return { watch, tracking };
+  // Asking for the page again is asking to watch it.
+  return { watch: watch.paused ? await setPaused(deps.db, watch.id, false, deps.now()) : watch, tracking };
 }
 
-/** The trip's page watches survive spec changes and booking; they stop once it's done or archived. Returns the ones to keep. */
+/** The trip's page watches survive spec changes and booking; they stop once it's done or archived, and start again if it goes back. Returns the ones to keep. */
 export async function keepPageWatches(db: SqlDriver, trip: Trip, now: Date): Promise<string[]> {
   const rows = await db.all<{ id: number; owner_ref: string }>("SELECT id, owner_ref FROM watches WHERE namespace = ? AND kind = 'page' AND owner_ref LIKE ?", [NAMESPACE, `${tripOwner(trip.id)}%`]);
-  if (trip.status === "done" || trip.status === "archived") for (const r of rows) await setActive(db, r.id, false, now);
+  const wanted = trip.status !== "done" && trip.status !== "archived";
+  for (const r of rows) if ((await getWatch(db, r.id)).wanted !== wanted) await setWanted(db, r.id, wanted, now);
   return rows.map((r) => r.owner_ref);
 }
 

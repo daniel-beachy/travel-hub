@@ -1,7 +1,7 @@
 import { first, formatMoney, InvalidInput, NotFound, type SqlDriver } from "@travel-hub/watch";
 import { addDays, dateSpan, daysBetween, isDate, shortDate } from "./dates.ts";
 import { rebaseTrip } from "./tripAlerts.ts";
-import { gapNote, MEALS, type Meals, type Trip, type TripSpec } from "./trips.ts";
+import { gapNote, MEALS, type Meals, settleBookedWatches, type Trip, type TripSpec } from "./trips.ts";
 
 /**
  * What the owners booked for a trip: flights, the stay, a car, a course. One row
@@ -264,6 +264,7 @@ export async function saveBooking(db: SqlDriver, trip: Trip, input: BookingInput
     const { kind, status, starts, ends, ...data } = b;
     await db.run("UPDATE bookings SET kind = ?, status = ?, starts = ?, ends = ?, data = ?, updated_at = ? WHERE id = ?", [kind, status, starts, ends, JSON.stringify(data), ts, cur.id]);
     await rebaseTrip(db, trip, now);
+    await settleBookedWatches(db, trip, now);
     return getBooking(db, cur.id);
   }
   const b = validateBooking(trip, input);
@@ -274,6 +275,7 @@ export async function saveBooking(db: SqlDriver, trip: Trip, input: BookingInput
   });
   // What was paid replaces the watched price in the trip's total: not a price that moved.
   await rebaseTrip(db, trip, now);
+  await settleBookedWatches(db, trip, now);
   return saved;
 }
 

@@ -6,6 +6,7 @@ import { pageAlerts, pageProvider } from "./pages.ts";
 import { flightProvider } from "./providers/flights.ts";
 import { stayProvider } from "./providers/stays.ts";
 import { tripsTouched, updateTripBest } from "./tripAlerts.ts";
+import { listTrips, settleBookedWatches } from "./trips.ts";
 
 export function providers(deps: Deps): ProviderRegistry {
   return { flight: flightProvider(deps), stay: stayProvider(deps), page: pageProvider(deps) };
@@ -36,6 +37,8 @@ export async function checkAndNotify(deps: Deps, opts: { ids?: number[] } = {}):
 }
 
 async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Promise<CheckRun> {
+  // A booked stay is watched through its last day of free cancellation, and no longer.
+  for (const trip of await listTrips(deps.db)) await settleBookedWatches(deps.db, trip, deps.now());
   const result = await runChecks(deps.db, providers(deps), { now: deps.now, ids: opts.ids, namespace: NAMESPACE, log: deps.log });
   const trip_alerts: Alert[] = [];
   for (const trip of await tripsTouched(
@@ -49,9 +52,9 @@ async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Pro
   const booking_alerts: Alert[] = [];
   for (const trip of await tripsTouched(
     deps.db,
-    result.touched.filter((w) => w.kind === "stay").map((w) => w.owner_ref),
+    result.touched.filter((w) => w.kind !== "page").map((w) => w.owner_ref),
   ))
-    for (const w of result.touched.filter((x) => x.kind === "stay" && x.owner_ref?.startsWith(`trip:${trip.id}/`)))
+    for (const w of result.touched.filter((x) => x.kind !== "page" && x.owner_ref?.startsWith(`trip:${trip.id}/`)))
       booking_alerts.push(...(await bookingAlerts(deps.db, trip, (await getWatch(deps.db, w.id))!, [...result.alerts, ...deal_alerts], deps.now())));
   const page_alerts: Alert[] = [];
   for (const w of result.touched) page_alerts.push(...(await pageAlerts(deps.db, w, deps.now())));

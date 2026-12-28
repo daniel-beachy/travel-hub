@@ -40,7 +40,12 @@ export interface Watch {
   target_cents: number | null;
   min_drop_cents: number | null;
   min_drop_pct: number | null;
+  /** Being checked: wanted, and not paused. */
   active: boolean;
+  /** What it belongs to (a trip) wants it checked. */
+  wanted: boolean;
+  /** The owner paused it; only the owner resumes it. */
+  paused: boolean;
   created_at: string;
   updated_at: string;
   last_checked_at: string | null;

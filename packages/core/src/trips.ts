@@ -1,4 +1,5 @@
-import { first, InvalidInput, NotFound, retireWatches, type SqlDriver, upsertWatch, type Watch } from "@travel-hub/watch";
+import { first, InvalidInput, listWatches, NotFound, retireWatches, type SqlDriver, setWanted, upsertWatch, type Watch } from "@travel-hub/watch";
+import { type Booking, bookedParts, listBookings } from "./bookings.ts";
 import { addDays, dateRange, daysBetween, isDate } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
 import { keepPageWatches } from "./pages.ts";
@@ -355,10 +356,32 @@ export function stayPairs(spec: TripSpec, stay: StaySpec): { check_in: string; c
   return pairs;
 }
 
-/** Create or update a trip's watches from its spec; watches for removed legs or stays are paused. */
+/**
+ * Does the trip want this stay's prices? While it's being planned; once it's booked, only while the
+ * stay's booking can still be cancelled for free, so a hotel that beats it can still be switched to.
+ */
+function stayWanted(trip: Trip, stayId: string, booked: Map<string, Booking>, now: Date): boolean {
+  if (trip.status !== "booked") return trip.status === "planning";
+  const until = booked.get(stayId)?.refundable_until;
+  return !!until && until >= now.toISOString().slice(0, 10);
+}
+
+/** Switch a booked trip's stay watches on or off as its bookings and their cancellation dates say. */
+export async function settleBookedWatches(db: SqlDriver, trip: Trip, now: Date): Promise<void> {
+  if (trip.status !== "booked") return;
+  const booked = bookedParts(await listBookings(db, trip.id)).stays;
+  const prefix = `${tripOwner(trip.id)}stay:`;
+  for (const w of await listWatches(db, { namespace: NAMESPACE, ownerPrefix: prefix })) {
+    const stayId = w.owner_ref!.slice(prefix.length);
+    const wanted = trip.spec.stays.some((s) => s.id === stayId) && stayWanted(trip, stayId, booked, now);
+    if (w.wanted !== wanted) await setWanted(db, w.id, wanted, now);
+  }
+}
+
+/** Create or update a trip's watches from its spec; watches for removed legs or stays are switched off. */
 export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date): Promise<Watch[]> {
   const spec = trip.spec;
-  const active = trip.status === "planning";
+  const booked = trip.status === "booked" ? bookedParts(await listBookings(db, trip.id)).stays : new Map<string, Booking>();
   const drop = { min_drop_cents: spec.alerts?.min_drop_cents ?? null, min_drop_pct: spec.alerts?.min_drop_pct ?? null };
   const watches: Watch[] = [];
   for (const leg of spec.legs) {
@@ -383,7 +406,7 @@ export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date): Pro
           owner_ref: `${tripOwner(trip.id)}leg:${leg.id}`,
           interval_minutes: spec.intervals?.flights ?? 360,
           terms: FLIGHT_TERMS,
-          active,
+          active: trip.status === "planning",
           ...drop,
         },
         now,
@@ -403,7 +426,7 @@ export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date): Pro
           owner_ref: `${tripOwner(trip.id)}stay:${stay.id}`,
           interval_minutes: spec.intervals?.stays ?? 720,
           terms: STAY_TERMS,
-          active,
+          active: stayWanted(trip, stay.id, booked, now),
           ...drop,
         },
         now,

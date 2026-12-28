@@ -2,13 +2,14 @@ import { first, type SqlDriver, type SqlValue } from "./driver.ts";
 import { InvalidInput, NotFound } from "./errors.ts";
 import type { SeriesRow, SeriesTarget, Watch } from "./types.ts";
 
-interface WatchDbRow extends Omit<Watch, "params" | "active"> {
+interface WatchDbRow extends Omit<Watch, "params" | "active" | "wanted" | "paused"> {
   params: string;
   active: number;
+  paused: number;
 }
 
 export function rowToWatch(r: WatchDbRow): Watch {
-  return { ...r, params: JSON.parse(r.params), active: r.active === 1 };
+  return { ...r, params: JSON.parse(r.params), active: r.active === 1 && r.paused === 0, wanted: r.active === 1, paused: r.paused === 1 };
 }
 
 export interface WatchInput {
@@ -21,6 +22,7 @@ export interface WatchInput {
   target_cents?: number | null;
   min_drop_cents?: number | null;
   min_drop_pct?: number | null;
+  /** Whether its owner (a trip) wants it checked. Never touches a pause. */
   active?: boolean;
   /** The params that decide what a price means (e.g. "passengers"). When one changes, older prices stop counting. */
   terms?: string[];
@@ -43,7 +45,7 @@ export async function listWatches(db: SqlDriver, filter: { namespace?: string; o
     where.push("owner_ref LIKE ?");
     params.push(`${filter.ownerPrefix}%`);
   }
-  if (filter.activeOnly) where.push("active = 1");
+  if (filter.activeOnly) where.push("active = 1 AND paused = 0");
   const rows = await db.all<WatchDbRow>(`SELECT * FROM watches ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id`, params);
   return rows.map(rowToWatch);
 }
@@ -163,15 +165,20 @@ export async function listSeriesTargets(db: SqlDriver, watchId?: number): Promis
     : db.all<SeriesTarget>("SELECT * FROM series_targets WHERE watch_id = ? ORDER BY pattern", [watchId]);
 }
 
-export async function setActive(db: SqlDriver, id: number, active: boolean, now: Date): Promise<Watch> {
+/** The owner pauses or resumes a watch. A resumed one is due now, if what it belongs to still wants it. */
+export async function setPaused(db: SqlDriver, id: number, paused: boolean, now: Date): Promise<Watch> {
+  return setFlag(db, id, "paused", paused, !paused, now);
+}
+
+/** What a watch belongs to (a trip) wants it checked, or no longer does. A pause stays as it is. */
+export async function setWanted(db: SqlDriver, id: number, wanted: boolean, now: Date): Promise<Watch> {
+  return setFlag(db, id, "active", wanted, wanted, now);
+}
+
+async function setFlag(db: SqlDriver, id: number, column: "paused" | "active", value: boolean, due: boolean, now: Date): Promise<Watch> {
   await getWatch(db, id);
-  await db.run("UPDATE watches SET active = ?, updated_at = ?, next_check_at = CASE WHEN ? THEN ? ELSE next_check_at END WHERE id = ?", [
-    active ? 1 : 0,
-    now.toISOString(),
-    active ? 1 : 0,
-    now.toISOString(),
-    id,
-  ]);
+  const ts = now.toISOString();
+  await db.run(`UPDATE watches SET ${column} = ?, updated_at = ?, next_check_at = CASE WHEN ? THEN ? ELSE next_check_at END WHERE id = ?`, [value ? 1 : 0, ts, due ? 1 : 0, ts, id]);
   return getWatch(db, id);
 }
 

@@ -11,7 +11,7 @@ const LEVEL: Record<string, { dot: string; label: string }> = {
   ok: { dot: "bg-good", label: "Working" },
   warn: { dot: "bg-accent", label: "Look at this" },
   bad: { dot: "bg-alert", label: "Broken" },
-  paused: { dot: "bg-faint", label: "Paused" },
+  paused: { dot: "bg-faint", label: "Off or paused" },
 };
 
 const WORK = { full: "Full run", light: "Quick look", none: "Nothing to do" } as const;

@@ -29,7 +29,7 @@ export function Watches() {
                     <div className="line-clamp-2 text-[13.5px] font-medium">{w.label}</div>
                     <div className="text-[12px] text-muted">
                       {KIND[w.kind] ?? w.kind} · {w.kind === "page" ? "price changes tracked" : `${w.series_count} prices tracked`} · {every(w.interval_minutes)} · checked {ago(w.last_checked_at)}
-                      {!w.active && <span className="chip ml-2">paused</span>}
+                      {!w.active && <span className="chip ml-2">{w.wanted ? "paused" : "off"}</span>}
                     </div>
                     {w.kind !== "page" && w.cheapest?.label && (
                       <div className="mt-0.5 line-clamp-2 text-[12px] text-muted">
