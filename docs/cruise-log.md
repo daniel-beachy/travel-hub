@@ -14,5 +14,12 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 03:15 UTC | lock | B4
 2026-12-28 03:16 UTC | done | B4 | A booking can carry trip_price_cents, what it came to in the trip's currency; without it a foreign price is left out of totals and alerts, and the fit check asks for it. Prices show in their own currency on the Bookings tab. The new tests fail on the old code. Seen at 1024 px light and 375 px dark, the rest only checked for errors and overflow. Subagents: none
 2026-12-28 03:16 UTC | lock | T12
+2026-12-28 03:21 UTC | done | T12 | New tool agency_work and a work field in agency_context: none, light or full per trip, with reasons, worked out in code. Runs record it; the Health page shows it now and on each run; th agency work shows it and changes the limits. 19 tests: each reason, its boundary, and a price that moves back. Health page seen at 1440 px light and 375 px dark. Subagents: none
+2026-12-28 03:21 UTC | lock | T2
 
 ## For the owner
+
+- **2026-12-28, all items:** merged `claude/wip-` branches can't be deleted from the cloud (the git server answers 403). An item logged `done` is finished even if its branch still exists; delete them on GitHub's branches page.
+- **2026-12-28, B1:** a booking, or a hotel's "no" or its removal, also resets the whole-trip alert baseline, because it changes the total without any price moving. To reverse: take `rebaseTrip` out of `saveBooking` and `setHotelFeedback`.
+- **2026-12-28, B2:** the whole-trip baseline waits only while failures are recent. If some search has failed for more than two days it moves again, or one route that never works would silence the alert for good. To reverse: `gaps` in `packages/watch/src/freshness.ts`.
+- **2026-12-28, T12:** a price counts as moved at 10% and $50 (`th agency work --move-pct --move-dollars`). "Preferred dates" are those of the cheapest options and of the team's pick. Runs get `none` or `light` only after a trip lead or weekly review has recorded a run with `work: full`, so the run instructions outside this repo need two lines: ask `agency_work` first, and pass its answer as `work` to `start_run`. A Mac that slept over 12 hours makes the flight watches late, which counts as not healthy and gives `full` until the next check has run.
