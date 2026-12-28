@@ -117,4 +117,18 @@ ALTER TABLE alerts ADD COLUMN push_skipped TEXT;
     id: "watch:0005_failed_searches",
     sql: "ALTER TABLE checks ADD COLUMN failed TEXT;",
   },
+  {
+    // Which target a series last alerted for, and at what price. Series still under theirs keep their last alert.
+    id: "watch:0006_target_alerted",
+    sql: `
+ALTER TABLE series ADD COLUMN target_alerted_cents INTEGER;
+ALTER TABLE series ADD COLUMN target_alerted_price_cents INTEGER;
+UPDATE series SET (target_alerted_cents, target_alerted_price_cents) = (
+  SELECT json_extract(a.data, '$.target_cents'), json_extract(a.data, '$.price_cents') FROM alerts a
+  WHERE a.watch_id = series.watch_id AND a.series = series.series AND a.kind = 'below_target'
+  ORDER BY a.id DESC LIMIT 1
+);
+UPDATE series SET target_alerted_cents = NULL, target_alerted_price_cents = NULL WHERE last_price_cents > target_alerted_cents;
+`,
+  },
 ];

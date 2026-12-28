@@ -60,7 +60,8 @@ function canonical(v: unknown): string {
 export async function restartPrices(db: SqlDriver, id: number, now: Date): Promise<void> {
   await db.run("UPDATE watches SET prices_from = ? WHERE id = ?", [now.toISOString(), id]);
   await db.run(
-    `UPDATE series SET last_price_cents = NULL, last_detail = NULL, last_url = NULL, low_cents = NULL, low_at = NULL, high_cents = NULL, observations = 0
+    `UPDATE series SET last_price_cents = NULL, last_detail = NULL, last_url = NULL, low_cents = NULL, low_at = NULL, high_cents = NULL, observations = 0,
+       target_alerted_cents = NULL, target_alerted_price_cents = NULL
      WHERE watch_id = ?`,
     [id],
   );

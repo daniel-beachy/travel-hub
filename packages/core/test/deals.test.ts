@@ -115,6 +115,15 @@ describe("Google signals and deal alerts", () => {
     const stayWatch = watches.find((w) => w.kind === "stay")!;
     const set = await tool("set_target", { watch_id: stayWatch.id, series: "key-Fancy Resort|*", target_cents: 200000, note: "pool view" });
     expect(set.series_targets).toEqual([{ series: "key-Fancy Resort|*", target_cents: 200000, note: "pool view" }]);
+    // It says how many prices the target covers, and warns when that's none.
+    expect(set.matches).toBeGreaterThan(0);
+    expect(set.warning).toBeUndefined();
+    const flights = watches.find((w) => w.kind === "flight")!;
+    expect(await tool("set_target", { watch_id: flights.id, series: "HMA-BCH-*", target_cents: 100 })).toMatchObject({ matches: 2 });
+    const typo = await tool("set_target", { watch_id: flights.id, series: "hma-bch-2030-03-02", target_cents: 65000 });
+    expect(typo).toMatchObject({ matches: 0, warning: expect.stringContaining("HMA-BCH-2030-03-02") });
+    expect((await tool("set_target", { watch_id: flights.id, series: "hma-bch-2030-03-02", target_cents: null })).warning).toBeUndefined();
+    expect(await tool("set_target", { watch_id: flights.id, target_cents: 100 })).toMatchObject({ matches: 4 });
     advance(13);
     state.nightly["Fancy Resort"] = 200; // 7 nights × $200 = $1,400
     const run = await checkAndNotify(deps);

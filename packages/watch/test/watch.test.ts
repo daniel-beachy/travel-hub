@@ -11,6 +11,7 @@ import {
   runChecks,
   sendPendingAlerts,
   setSeriesTarget,
+  setTarget,
   skipPush,
   targetFor,
   upsertWatch,
@@ -35,7 +36,7 @@ describe("rules", () => {
   it("fires below_target only on the crossing", () => {
     const before = { low_cents: 60000, last_price_cents: 60000, observations: 3 };
     expect(evaluateSeries(before, 49000, 50000, rule).map((h) => h.kind)).toEqual(["new_low", "below_target"]);
-    const already = { low_cents: 49000, last_price_cents: 49000, observations: 4 };
+    const already = { low_cents: 49000, last_price_cents: 49000, observations: 4, target_alerted_cents: 50000 };
     expect(evaluateSeries(already, 48900, 50000, rule)).toEqual([]);
   });
 });
@@ -121,6 +122,60 @@ describe("checks", () => {
     expect(r.alerts.map((a) => [a.kind, a.series])).toEqual([["below_target", "PDX-CUN-2027-03-03"]]);
     expect(r.alerts[0]?.message).toBe("$410 (target $420: for two, nonstop or not)");
     expect(targetFor("PDX-CUN-2027-03-03", [{ pattern: "PDX-CUN-*", target_cents: 1, note: null }, { pattern: "PDX-CUN-2027-03-03", target_cents: 2, note: null }], 3)?.target_cents).toBe(2);
+  });
+
+  /** One fare whose price each check comes from the list, and what alerts each check raised. */
+  async function fare(prices: (number | null)[]) {
+    const { db, now, advance } = await setup();
+    let i = 0;
+    const providers: ProviderRegistry = { flight: async () => ({ provider: "fake", quotes: [{ series: "HMA-BCH-2030-03-02", price_cents: prices[i++] ?? null, currency: "USD" }] }) };
+    const w = await upsertWatch(db, { namespace: "travel", kind: "flight", label: "Out", params: {}, interval_minutes: 60 }, now());
+    const check = async () => {
+      const kinds = (await runChecks(db, providers, { now })).alerts.map((a) => a.kind);
+      advance(60);
+      return kinds;
+    };
+    return { db, now, w, check };
+  }
+
+  it("alerts once for a target set on a price that's already under it, and again for a new target", async () => {
+    const { db, now, w, check } = await fare([60000, 60000, 60000, 60000, 60000]);
+    expect(await check()).toEqual([]);
+    await setTarget(db, w.id, 65000, now());
+    expect(await check()).toEqual(["below_target"]);
+    expect(await check()).toEqual([]);
+    await setSeriesTarget(db, w.id, "HMA-BCH-*", 61000, null, now());
+    expect(await check()).toEqual(["below_target"]);
+    expect(await check()).toEqual([]);
+  });
+
+  it("doesn't repeat a target when a check finds no price in between", async () => {
+    const { db, now, w, check } = await fare([60000, null, 60000, null, 59900]);
+    await setTarget(db, w.id, 65000, now());
+    expect(await check()).toEqual(["below_target"]);
+    for (let k = 0; k < 4; k++) expect(await check()).toEqual([]);
+  });
+
+  it("alerts again when the price rose above the target and fell back", async () => {
+    const { db, now, w, check } = await fare([70000, 64000, 64000, 66000, 64500]);
+    await setTarget(db, w.id, 65000, now());
+    const kinds: string[][] = [];
+    for (let k = 0; k < 5; k++) kinds.push(await check());
+    expect(kinds).toEqual([[], ["below_target"], [], [], ["below_target"]]);
+  });
+
+  it("doesn't repeat, after the update, a target that had already alerted", async () => {
+    const db = memDb();
+    const now = () => new Date("2030-01-05T12:00:00Z");
+    await migrate(db, WATCH_MIGRATIONS.slice(0, WATCH_MIGRATIONS.findIndex((m) => m.id === "watch:0006_target_alerted")));
+    await db.run("INSERT INTO watches (namespace, kind, label, params, interval_minutes, target_cents, created_at, updated_at) VALUES ('travel', 'flight', 'Out', '{}', 60, 65000, 'x', 'x')");
+    for (const [series, last] of [["alerted", 60000], ["no-price-now", null], ["rose", 70000]] as const) {
+      await db.run("INSERT INTO series (watch_id, series, currency, first_seen_at, last_seen_at, last_price_cents, observations) VALUES (1, ?, 'USD', 'x', 'x', ?, 5)", [series, last]);
+      await db.run("INSERT INTO alerts (namespace, watch_id, series, kind, title, message, data, created_at) VALUES ('travel', 1, ?, 'below_target', 't', 'm', ?, 'x')", [series, JSON.stringify({ target_cents: 65000, price_cents: 61000 })]);
+    }
+    await migrate(db, WATCH_MIGRATIONS);
+    const providers: ProviderRegistry = { flight: async () => ({ provider: "fake", quotes: ["alerted", "no-price-now", "rose"].map((series) => ({ series, price_cents: 60000, currency: "USD" })) }) };
+    expect((await runChecks(db, providers, { now })).alerts.map((a) => a.series)).toEqual(["rose"]);
   });
 
   it("backs off on failures and alerts once at three", async () => {
