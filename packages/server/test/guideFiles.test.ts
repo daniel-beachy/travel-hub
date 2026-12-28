@@ -46,4 +46,31 @@ describe("synced guides", () => {
     await expect(setGuideSyncDir(db, "relative/path")).rejects.toThrow(/full path/);
     await expect(setGuideSyncDir(db, join(dir, "missing", "deep"))).rejects.toThrow(/No folder/);
   });
+
+  it("takes a cancelled booking off the phone, even the only one", async () => {
+    const db = memDb();
+    await migrate(db, ALL_MIGRATIONS);
+    const t = new Date("2029-12-01T12:00:00Z");
+    const deps = { db, now: () => t };
+    const { trip } = await saveTrip(db, { name: "Test trip", spec }, t);
+    const { trip: finished } = await saveTrip(db, { name: "Finished", spec }, t);
+    await saveTrip(db, { name: "Nothing booked", spec }, t);
+    const stay = { kind: "stay", stay_id: "beach", title: "Nice Resort", starts: "2030-03-03T15:00", ends: "2030-03-10T12:00", confirmation: "ZX-9" } as const;
+    const booked = await saveBooking(db, trip, stay, t);
+    const other = await saveBooking(db, finished, stay, t);
+    const out = join(dir, "Guides");
+    await setGuideSyncDir(db, out);
+    expect(await syncGuides(deps)).toHaveLength(2);
+
+    await saveTrip(db, { id_or_slug: finished.id, status: "done" }, t);
+    await saveBooking(db, trip, { id: booked.id, status: "cancelled" }, t);
+    await saveBooking(db, finished, { id: other.id, status: "cancelled" }, t);
+    expect(await syncGuides(deps)).toEqual([join(out, "test-trip.html")]);
+    const text = readFileSync(join(out, "test-trip.html"), "utf8");
+    expect(text).not.toContain("ZX-9");
+    expect(text).not.toContain("Check in: Nice Resort");
+    expect(readFileSync(join(out, "finished.html"), "utf8")).toContain("ZX-9");
+    expect(readdirSync(out).sort()).toEqual(["finished.html", "test-trip.html"]);
+    expect(await syncGuides(deps)).toEqual([]);
+  });
 });

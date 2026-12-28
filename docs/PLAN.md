@@ -179,7 +179,7 @@ One HTML file per trip for the owner's phone, made from the bookings, the day pl
 
 - **Plain on purpose:** no scripts and nothing loaded from outside, because phone file previews may run neither. Sections fold with `<details>`; phone numbers are call links.
 - **`guide.md`:** `## YYYY-MM-DD · Title` sections join that day; other `##` sections become reference pages. Raw HTML shows as text.
-- **Where it goes:** `th guide <trip>` writes it to the private data folder, and the Bookings tab opens it. `th guide sync on` keeps booked trips' guides in a synced folder (iCloud Drive by default), refreshed by the scheduled check. Off by default; the owner turned it on 2026-12-20.
+- **Where it goes:** `th guide <trip>` writes it to the private data folder, and the Bookings tab opens it. `th guide sync on` keeps booked trips' guides in a synced folder (iCloud Drive by default), refreshed by the scheduled check; a guide already there is kept up to date even when nothing is booked any more. Off by default; the owner turned it on 2026-12-20.
 
 ## Leg time limits
 
