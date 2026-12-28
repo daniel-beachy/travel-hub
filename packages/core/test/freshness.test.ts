@@ -38,9 +38,9 @@ describe("one failed hotel search", () => {
     // The kept price says how old it is, and the ranking says why.
     const o = await tripOverview(s.deps, s.id);
     const nice = o.stays[0]!.hotels.find((h) => h.name === "Nice Resort")!;
-    expect(nice.prices["2030-03-03"]).toMatchObject({ nightly_cents: 15000 });
-    expect(Date.parse(s.deps.now().toISOString()) - Date.parse(nice.prices["2030-03-03"]!.older_seen_at!)).toBe(13 * 3600_000);
-    expect(nice.prices["2030-03-02"]!.older_seen_at).toBeNull();
+    expect(nice.prices["2030-03-03|2030-03-10"]).toMatchObject({ nightly_cents: 15000 });
+    expect(Date.parse(s.deps.now().toISOString()) - Date.parse(nice.prices["2030-03-03|2030-03-10"]!.older_seen_at!)).toBe(13 * 3600_000);
+    expect(nice.prices["2030-03-02|2030-03-10"]!.older_seen_at).toBeNull();
     expect(o.ranking.notes.join(" ")).toMatch(/Beach: 3 hotel prices kept from an earlier check \(up to 13 hours before/);
     s.failPairs.clear();
     await s.check();

@@ -11,6 +11,7 @@ import { PlanTab, TeamTab, TierCards, useTeamCount } from "../components/TripTab
 import { todayPlus } from "../lib/clock.ts";
 import { ago, clock, day, dayShort, daysIn, duration, money, plural, stopsLabel, tripRange } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
+import { stayPriceNote, stayPrices } from "../lib/stayPrices.ts";
 
 type Overview = TripOverview;
 type Spec = Overview["trip"]["spec"];
@@ -395,7 +396,7 @@ function RankedRow({ r, origins, rank, spec, sort, hotels }: { r: RankedTrip; or
 }
 
 function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Spec["stays"][number]; row?: HotelRow }) {
-  const deal = row?.prices[s.check_in]?.deal;
+  const deal = row?.prices[`${s.check_in}|${s.check_out}`]?.deal;
   const [why, setWhy] = useState(false);
   const whyId = useId();
   const tin = s.transfers.find((t) => t.way === "in");
@@ -624,8 +625,11 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
   // The price whose reason is showing.
   const [why, setWhy] = useState<{ hotel: string; date: string } | null>(null);
   const whyId = useId();
-  const priceNote = (p: HotelRow["prices"][string] | undefined) =>
-    p?.nightly_cents ? [p.deal?.summary, p.nightly_with_taxes_cents ? `${money(p.nightly_with_taxes_cents)}/night with taxes and fees` : null].filter(Boolean).join(" · ") : "";
+  const whyNote = (h: HotelRow) => {
+    const d = why?.hotel === h.key ? stay.dates.find((x) => x.check_in === why.date) : undefined;
+    return d ? stayPriceNote(stayPrices(h, d)) : "";
+  };
+  const dealsOf = (h: HotelRow) => Object.entries(h.prices).filter(([, p]) => isDeal(p.deal)).sort(([a], [b]) => a.localeCompare(b));
   const shown = all ? stay.hotels : stay.hotels.filter((h, i) => h.shortlisted || i < 8);
   return (
     <Card
@@ -646,13 +650,14 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
       ) : (
         <>
           <div className="relative overflow-x-auto px-4 pt-2 pb-2">
-            <table className="w-full text-[13px]" style={{ minWidth: `${200 + stay.check_ins.length * 72}px` }}>
+            <table className="w-full text-[13px]" style={{ minWidth: `${200 + stay.dates.length * 72}px` }}>
               <thead>
                 <tr className="text-left text-[11.5px] text-muted">
                   <th className="sticky left-0 z-10 bg-panel py-1.5 pr-3 font-medium">Check in →</th>
-                  {stay.check_ins.map((d) => (
-                    <th key={d} className="py-1.5 pr-2 text-right font-medium whitespace-nowrap">
-                      {dayShort(d)}
+                  {stay.dates.map((d) => (
+                    <th key={d.check_in} className="py-1.5 pr-2 text-right font-medium whitespace-nowrap">
+                      {dayShort(d.check_in)}
+                      <div className="text-[11px] font-normal text-faint">{plural(d.nights, "night")}</div>
                     </th>
                   ))}
                 </tr>
@@ -686,14 +691,15 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                         </button>
                       </div>
                     </td>
-                    {stay.check_ins.map((d) => {
-                      const p = h.prices[d];
+                    {stay.dates.map((d) => {
+                      const prices = stayPrices(h, d);
+                      const p = prices.shown;
                       const deal = dealWorthShowing(p?.deal) ? p!.deal! : null;
                       const tone = !deal ? "" : deal.verdict === "great" ? "rounded bg-good-wash px-1 font-semibold text-good" : deal.verdict === "good" ? "text-good" : "text-alert";
-                      const note = priceNote(p);
-                      const showing = why?.hotel === h.key && why.date === d;
+                      const note = stayPriceNote(prices);
+                      const showing = why?.hotel === h.key && why.date === d.check_in;
                       return (
-                        <td key={d} className="num py-1.5 pr-2 text-right" title={note || undefined}>
+                        <td key={d.check_in} className="num py-1.5 pr-2 text-right" title={note || undefined}>
                           {!p?.nightly_cents ? (
                             <span className="text-faint">—</span>
                           ) : note ? (
@@ -702,7 +708,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                               className={`cursor-pointer hover:underline max-sm:min-h-11 max-sm:min-w-11 max-sm:text-right ${showing ? "underline" : ""}`}
                               aria-expanded={showing}
                               aria-controls={whyId}
-                              onClick={() => setWhy(showing ? null : { hotel: h.key, date: d })}
+                              onClick={() => setWhy(showing ? null : { hotel: h.key, date: d.check_in })}
                             >
                               <span className={tone}>{money(p.nightly_cents)}</span>
                               {deal && <span className="sr-only"> ({deal.verdict})</span>}
@@ -710,37 +716,36 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                           ) : (
                             <span className={tone}>{money(p.nightly_cents)}</span>
                           )}
+                          {p && p.nights !== d.nights && <div className="text-[11px] whitespace-nowrap text-muted">{plural(p.nights, "night")}</div>}
                           {p?.older_seen_at && <Older at={p.older_seen_at} />}
                         </td>
                       );
                     })}
                   </tr>,
-                  why?.hotel === h.key && priceNote(h.prices[why.date]) ? (
+                  why && whyNote(h) ? (
                     <tr key={`${h.key}-why`} id={whyId}>
-                      <td colSpan={stay.check_ins.length + 1} className="bg-accent-wash/40 px-3 py-2">
+                      <td colSpan={stay.dates.length + 1} className="bg-accent-wash/40 px-3 py-2">
                         <WhyNote>
-                          Check in {day(why.date)}: {priceNote(h.prices[why.date])}
+                          Check in {day(why.date)}: {whyNote(h)}
                         </WhyNote>
                       </td>
                     </tr>
                   ) : null,
                   open === h.key ? (
                     <tr key={`${h.key}-details`} id={`hotel-${h.key}`}>
-                      <td colSpan={stay.check_ins.length + 1} className="bg-accent-wash/40 px-3 py-2.5">
+                      <td colSpan={stay.dates.length + 1} className="bg-accent-wash/40 px-3 py-2.5">
                         <div className="sticky left-3 grid gap-2 break-words whitespace-normal max-sm:w-[calc(100vw-4.5rem)] sm:max-w-[46rem]">
                           <HotelLinks links={h.links} />
                           <HotelFeedback hotelKey={h.key} name={h.name} profile={h.profile} trip={trip} />
                           <HotelProfileView profile={h.profile} note={spec?.hotels?.[h.key]?.note} />
-                          {stay.check_ins.some((d) => isDeal(h.prices[d]?.deal)) && (
+                          {dealsOf(h).length > 0 && (
                             <ul className="text-[12px] text-muted">
                               <li className="font-medium text-good">Deals</li>
-                              {stay.check_ins
-                                .filter((d) => isDeal(h.prices[d]?.deal))
-                                .map((d) => (
-                                  <li key={d}>
-                                    {dayShort(d)}: {h.prices[d]!.deal!.summary}
-                                  </li>
-                                ))}
+                              {dealsOf(h).map(([dates, p]) => (
+                                <li key={dates}>
+                                  {dates.split("|").map(dayShort).join("–")}: {p.deal!.summary}
+                                </li>
+                              ))}
                             </ul>
                           )}
                         </div>
@@ -762,7 +767,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                     : "Prices are tracked here; no alerts."}
                 </span>
               )}
-              Per night before taxes, by check-in day. <span className="text-good">Green</span> is under the hotel's usual price (<span className="rounded bg-good-wash px-1 text-good">highlighted</span>: a great deal), <span className="text-alert">red</span> is high; tap a price, or open Details, for why. ★ shortlisted hotels set the whole-trip price; any hotel meeting the stay's filters can raise a deal alert.
+              Per night before taxes, by check-in day, for the nights shown under each date unless a price says otherwise. <span className="text-good">Green</span> is under the hotel's usual price (<span className="rounded bg-good-wash px-1 text-good">highlighted</span>: a great deal), <span className="text-alert">red</span> is high; tap a price, or open Details, for why. ★ shortlisted hotels set the whole-trip price; any hotel meeting the stay's filters can raise a deal alert.
             </span>
             {stay.hotels.length > shown.length || all ? (
               <button type="button" className="btn" onClick={() => setAll((a) => !a)}>
