@@ -110,7 +110,7 @@ function TripFacts({ p, send }: { p: Packing; send: Send }) {
           ))}
         </ul>
         <fieldset>
-          <legend className="mb-1 text-[12.5px] text-muted">Bags</legend>
+          <legend className="mb-1 text-[12.5px] text-muted">Bags and laundry</legend>
           <div className="flex flex-wrap gap-1.5">
             {(["carry_on", "checked"] as const).map((b) => (
               <Toggle key={b} on={o.bags === b} onClick={() => set({ bags: o.bags === b && !o.bags_why ? null : b })}>
@@ -204,7 +204,7 @@ function Notes({ notes }: { notes: PackingNote[] }) {
     <ul className="mt-0.5 grid gap-0.5 text-[12.5px]">
       {notes.map((n) => (
         <li key={n.text}>
-          {n.check && <span className="text-alert">Check this. </span>}
+          {n.check && !n.source && <span className="text-alert">Check this. </span>}
           {n.text}
           {n.source && (
             <>
@@ -215,6 +215,7 @@ function Notes({ notes }: { notes: PackingNote[] }) {
               <span className="text-muted">
                 {" "}
                 read {dayShort(n.source.checked_on)}, {n.source.checked_on.slice(0, 4)}
+                {n.check && ", so check it again"}
               </span>
             </>
           )}
@@ -268,7 +269,7 @@ function Checklist({ p, send }: { p: Packing; send: Send }) {
               {p.left_out.map((i) => (
                 <li key={i.key} className="flex items-center justify-between gap-3 text-[13px]">
                   <span className="min-w-0">
-                    {i.name} <span className="text-[12.5px] text-muted">{i.why}</span>
+                    {i.name} <span className="block text-[12.5px] text-muted">{i.why}</span>
                   </span>
                   <button type="button" className={small} onClick={() => send.item(i.key, { bring: i.declined ? null : true })}>
                     {i.declined ? "Put back" : "Bring it"}
@@ -368,7 +369,8 @@ function Debrief({ p, send }: { p: Packing; send: Send }) {
   if (d && !editing)
     return (
       <Card title="How did the packing go?" action={`${d.by ? `${d.by}, ` : ""}${dayShort(d.at)}`}>
-        <dl className="grid gap-2 px-4 pt-2 pb-4 text-[13px]">
+        <div className="grid gap-2 px-4 pt-2 pb-4 text-[13px]">
+          <dl className="grid gap-2">
           <div>
             <dt className="text-[12.5px] text-muted">Went unused</dt>
             <dd>{names(d.unused).join(", ") || "Nothing"}</dd>
@@ -377,13 +379,14 @@ function Debrief({ p, send }: { p: Packing; send: Send }) {
             <dt className="text-[12.5px] text-muted">Missed</dt>
             <dd>{d.missed.join(", ") || "Nothing"}</dd>
           </div>
+          </dl>
           <p className="text-muted">What you missed goes on the lists of trips like this one. What goes unused on three of them gets a question, and is never dropped.</p>
           <div>
             <button type="button" className={small} onClick={() => setEditing(true)}>
               Change the answers
             </button>
           </div>
-        </dl>
+        </div>
       </Card>
     );
   return (

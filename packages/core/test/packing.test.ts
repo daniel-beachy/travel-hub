@@ -45,8 +45,8 @@ function fakeWeather(usual: ReturnType<typeof sky>, forecast = usual) {
     label: "Test weather",
     url: null,
     locate: async (names) => ({ name: names[0]!, lat: 1, lon: 2 }),
-    usual: async (_at, a, b) => (calls.push(`usual ${a} ${b}`), dateRange(a, b).map(usual("usual"))),
-    forecast: async (_at, a, b) => (calls.push(`forecast ${a} ${b}`), dateRange(a, b).map(forecast("forecast"))),
+    usual: async (_at, a, b) => { calls.push(`usual ${a} ${b}`); return dateRange(a, b).map(usual("usual")); },
+    forecast: async (_at, a, b) => { calls.push(`forecast ${a} ${b}`); return dateRange(a, b).map(forecast("forecast")); },
   };
   return { source, calls };
 }
@@ -108,12 +108,13 @@ describe("the owner's files", () => {
   });
 
   it("reads what the gear list says about each thing", () => {
-    const g = new Map(parseGear(`${GEAR}- Spare camera battery\n- Tripod (bulky, legs need oil)\n- Notebook`).map((i) => [i.key, i]));
+    const g = new Map(parseGear(`${GEAR}- Spare camera battery\n- Tripod (bulky, legs need oil)\n- Notebook\n- Lamp: with spare battery 9 Wh & its charger`).map((i) => [i.key, i]));
     expect(g.get("camera")).toMatchObject({ charge: true, battery: true, wh: 12, spare: false, goes_with: ["camera charger"] });
     expect(g.get("power-bank")).toMatchObject({ battery: true, spare: true, wh: 74 });
     expect(g.get("kite")).toMatchObject({ bulky: true, good_for: ["beach"] });
     expect(g.get("spare-camera-battery")!.spare).toBe(true);
     expect(g.get("tripod")).toMatchObject({ bulky: true, note: "legs need oil" });
+    expect(g.get("lamp")).toMatchObject({ battery: false, spare: false, goes_with: ["spare battery 9 Wh", "charger"] });
     expect(g.get("notebook")!.name).toBe("Notebook");
   });
 
@@ -234,6 +235,8 @@ describe("“Want to bring these?”", () => {
     const h = await hub();
     const trip = await h.plan("Trip", spec("FCO", "2027-05-01", "2027-05-06"));
     let p = await h.tool("update_packing", { trip: trip.slug, items: [{ item: "camera", bring: true }, { item: "Kite", bring: false }] });
+    // How to pack it is said once it's coming, not while deciding.
+    expect([offer(p, "camera").notes.length, item(p, "camera")!.notes.map((n) => n.text)]).toEqual([0, ["A lithium battery inside: better in your carry-on than in a checked bag.", "Charge it before you leave."]]);
     expect(p.sections.at(-1)).toMatchObject({ title: "Extras for this trip", items: [{ key: "camera", why: null }, { key: "camera-charger", name: "Camera charger", why: "Goes with the camera" }] });
     expect([offer(p, "camera").bring, offer(p, "kite").bring, p.to_decide]).toEqual([true, false, 5]);
     expect(offered(p)).toEqual(OPTIONAL);
@@ -307,6 +310,8 @@ describe("after a trip", () => {
     await expect(h.debrief(past, ["kite"], [])).rejects.toThrow("wasn't on this trip's list");
     await expect(h.debrief(past, ["gloves"], ["Gloves"])).rejects.toThrow("both unused and missed");
     const done = await h.debrief(past, ["Gloves"], ["a thermos", "umbrella"]);
+    // The list itself could change too, and the finished trip is where they are looking.
+    expect(done.proposals.map((x) => [x.key, x.why])).toEqual([["add:thermo", "You missed it on Ice week."], ["add:umbrella", "You missed it on Ice week."]]);
     expect(done.debrief).toMatchObject({ kinds: ["cold"], unused: ["glove"], missed: ["A thermos", "Umbrella"] });
     expect((await agencyContext(h.deps, past)).packing!.debrief).toBe("done");
 
@@ -447,6 +452,18 @@ describe("the weather", () => {
     const { trip: hills } = await saveTrip(h.deps.db, { id_or_slug: trip.id, spec: moved }, h.deps.now());
     await refreshWeather({ ...h.deps, weather: source }, hills);
     expect((await h.list(hills)).weather[0]!.text).toBeNull();
+  });
+
+  it("looks a town up by its name, then by less of it, and says under which", async () => {
+    const h = await hub();
+    const asked: string[][] = [];
+    const source: WeatherSource = { ...fakeWeather(MILD).source, locate: async (names) => { asked.push(names); return { name: "Québec", lat: 1, lon: 2 }; } };
+    const s = spec("YQB", "2027-05-01", "2027-05-06");
+    Object.assign(s.stays[0]!, { label: "Quebec City", query: "Old Town Quebec, Canada" });
+    const { trip } = await saveTrip(h.deps.db, { name: "Trip", spec: s }, h.deps.now());
+    await refreshWeather({ ...h.deps, weather: source }, trip);
+    expect(asked).toEqual([["Quebec City", "Old Town Quebec", "Quebec"]]);
+    expect((await h.list(trip)).weather[0]).toMatchObject({ label: "Quebec City", basis: "Usual weather for these dates, for Québec" });
   });
 
   it("asks Open-Meteo for the town in the right country, and averages the last five years", async () => {

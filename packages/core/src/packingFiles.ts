@@ -223,7 +223,9 @@ export function parseGear(text: string): GearItem[] {
       const wh = /(\d+(?:\.\d+)?)\s*wh\b/.exec(p);
       const good = /^(?:good )?(?:for|if) /.test(p) ? parseTags(p.replace(/^good /, "")) : null;
       const along = /^(?:goes )?with (.+)$/i.exec(part);
-      if (wh) {
+      // First: "with camera charger and spare battery" is about those, not about this.
+      if (along) g.goes_with.push(...along[1]!.split(/\s*(?:&|\+|\band\b)\s*/i).map((s) => s.replace(/^(?:its|the|a|an)\s+/i, "").trim()).filter(Boolean));
+      else if (wh) {
         g.wh = Number(wh[1]);
         g.battery = true;
         g.spare ||= SPARE.test(p);
@@ -233,7 +235,6 @@ export function parseGear(text: string): GearItem[] {
         g.spare ||= SPARE.test(p);
       } else if (/^(?:carry.?on|cabin|hand luggage)(?: only)?$/.test(p)) g.carry_on = true;
       else if (/^(?:bulky|big|large|oversized?)$/.test(p)) g.bulky = true;
-      else if (along) g.goes_with.push(...along[1]!.split(/\s*(?:&|\+|\band\b)\s*/i).map((s) => s.replace(/^(?:its|the|a|an)\s+/i, "").trim()).filter(Boolean));
       else if (good) g.good_for.push(...good);
       else rest.push(part);
     }

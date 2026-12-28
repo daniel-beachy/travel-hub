@@ -110,6 +110,8 @@ export interface PackingNote {
   /** Nobody has checked this for this trip, or the page was read too long ago. */
   check: boolean;
   source: { label: string; url: string; checked_on: string } | null;
+  /** How to pack it, once it is coming. Not a reason to decide either way, so offers leave it out. */
+  tip?: true;
 }
 
 export interface PackingItem {
@@ -313,7 +315,9 @@ function setting(trip: Trip, f: PackingFacts): Setting {
     known = true;
     const said = placeWeather(p.label, days, degrees);
     for (const [tag, why] of said.tags) add(tag, why);
-    weather.push({ label: p.label, basis: said.basis, text: said.text, missing: null, source: w!.source });
+    // Say so when it's looked up under another name: that may be another town.
+    const under = w!.spot && w!.spot.name.toLowerCase() !== p.label.toLowerCase() ? `, for ${w!.spot.name}` : "";
+    weather.push({ label: p.label, basis: said.basis + under, text: said.text, missing: null, source: w!.source });
   });
 
   const kinds: string[] = [...activities];
@@ -365,7 +369,7 @@ function needed(when: Tag[], s: Setting): Verdict {
   const met = when.find((t) => s.has.has(t));
   if (met) return { in: true, why: cap(s.has.get(met)!) };
   if (s.weather_unknown && when.some((t) => BY_WEATHER.has(t))) return { in: true, why: "Just in case: the weather there isn't known yet" };
-  if (s.bags === null && when.some((t) => t === "carry_on" || t === "checked")) return { in: true, why: "Depends on your bags: choose above" };
+  if (s.bags === null && when.some((t) => t === "carry_on" || t === "checked")) return { in: true, why: "Depends on whether you check a bag" };
   // Nothing says which country it is.
   if (when.includes("abroad") && !s.has.has("home")) return { in: true, why: "Just in case: the hub doesn't know which country this is" };
   return { in: false, why: cap(and(when.map((t) => (t === "abroad" ? s.has.get("home")! : NOT[t])))) };
@@ -389,20 +393,20 @@ const RESTRICTED: [RegExp, string][] = [
 
 function notesFor(name: string, g: GearItem | undefined, s: Setting, day: string): PackingNote[] {
   const out: PackingNote[] = [];
-  const read = (text: string, source: typeof FAA) => out.push({ text, check: !isFresh(source.checked_on, day), source });
+  const read = (text: string, source: typeof FAA, tip?: true) => out.push({ text, check: !isFresh(source.checked_on, day), source, ...(tip && { tip }) });
   const own = (text: string, check = false) => out.push({ text, check, source: null });
   const spare = g?.spare ?? SPARE.test(name.toLowerCase());
   const wh = g?.wh ?? null;
   if (spare) {
     const size = wh === null ? " Up to 100 Wh is fine; the number is printed on it." : wh > 160 ? ` ${wh} Wh is over the 160 that an airline can allow.` : wh > 100 ? ` ${wh} Wh is over 100, so the airline has to agree first.` : "";
     read(`Carry-on only: not allowed in a checked bag.${size}`, FAA);
-  } else if (g?.battery && s.bags !== "carry_on") read("A lithium battery inside: better in your carry-on than in a checked bag.", FAA_DEVICES);
+  } else if (g?.battery && s.bags !== "carry_on") read("A lithium battery inside: better in your carry-on than in a checked bag.", FAA_DEVICES, true);
   if (g?.carry_on && !spare) own("Your gear list says carry-on only.");
   if (g?.bulky && s.bags !== "checked") own(s.bags === "carry_on" ? "Your gear list calls it bulky: it may not fit, with a carry-on only." : "Your gear list calls it bulky: it may need a checked bag.");
   if (s.bags === "carry_on" && LIQUID.test(name)) read("In a carry-on, bottles of 3.4 oz (100 ml) at most.", TSA_LIQUIDS);
   if (s.bags === "carry_on" && SHARP.test(name)) own("Blades are often refused in a carry-on. Look it up before you pack it.", true);
   if (s.abroad.length) for (const [re, what] of RESTRICTED) if (re.test(name)) own(`Some countries ban or license ${what}. Look up ${and(s.abroad.map(countryName))} before you pack it.`, true);
-  if (g?.charge) own("Charge it before you leave.");
+  if (g?.charge) out.push({ text: "Charge it before you leave.", check: false, source: null, tip: true });
   if (g?.note) own(`${cap(g.note)}.`);
   return out;
 }
@@ -531,14 +535,20 @@ export function buildPacking(trip: Trip, f: PackingFacts): Packing {
     const tag = goodFor(o.name, onList.get(o.key), g).find((t) => s.has.has(t));
     const v = verdicts.get(o.key);
     const bringing = bring(o.key) ?? (v?.in ? true : null);
-    return { key: o.key, name: o.name, notes: notesFor(o.name, g, s, f.today), suits: tag ? cap(s.has.get(tag)!) : null, from: o.from, bring: bringing, because: bringing && bring(o.key) === null ? (v?.why ?? null) : null, packed: f.marks.get(o.key)?.packed ?? false };
+    return { key: o.key, name: o.name, notes: notesFor(o.name, g, s, f.today).filter((n) => !n.tip), suits: tag ? cap(s.has.get(tag)!) : null, from: o.from, bring: bringing, because: bringing && bring(o.key) === null ? (v?.why ?? null) : null, packed: f.marks.get(o.key)?.packed ?? false };
   });
   optional.sort((a, b) => Number(b.suits !== null) - Number(a.suits !== null));
 
   // ---- changes to the file, for its owner to make ----
   const proposals: PackingProposal[] = [];
   if (f.files.list.found) {
-    for (const [key, m] of missed) {
+    // What this trip itself was missing is worth writing down too, once it's over.
+    const lacked = new Map([...missed].map(([key, m]) => [key, { name: m.name, trips: m.trips }]));
+    for (const name of f.debrief?.missed ?? []) {
+      const m = lacked.get(itemKey(name));
+      lacked.set(itemKey(name), { name: m?.name ?? onList.get(itemKey(name))?.name ?? name, trips: [trip.name, ...(m?.trips ?? [])] });
+    }
+    for (const [key, m] of lacked) {
       if (onList.get(key)?.consider === false || f.decisions.get(`add:${key}`) === "declined") continue;
       const optionalNow = onList.has(key);
       proposals.push({ key: `add:${key}`, kind: "add", text: optionalNow ? `Always pack “${m.name}”?` : `Add “${m.name}” to your packing list?`, why: `You missed it on ${and(m.trips)}.`, edit: optionalNow ? `Move “${m.name}” out of Consider` : `Add this line: - ${m.name}`, agreed: agreed(`add:${key}`) });

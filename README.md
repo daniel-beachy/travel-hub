@@ -16,6 +16,7 @@ The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
 - **Deal ratings:** each fare and hotel price is rated great, good, typical or high against Google's own usual price for that route or hotel and time of year, else the price's own history or nearby dates.
 - **Alerts:** a meaningful new low, a deal well under the usual price (any hotel meeting the filters, not just the shortlist), crossing below a target or a per-date tripwire, the cheapest whole trip changing, and a watch that keeps failing. One ntfy push per run; a trip can push only targets and whole-trip changes.
 - **Hotel research:** a profile per hotel (offerings, pros, cons, bed, location, notes) with photo, map and TripAdvisor links.
+- **Packing:** a checklist per trip from your own Markdown lists, the nights and the weather, which learns from what you missed ([docs/PACKING.md](docs/PACKING.md)).
 - **Schedule:** launchd runs due checks every 30 minutes; flights are rechecked every 6 hours, stays every 12. Checks pause while the Mac sleeps and catch up after.
 - **MCP tools** for Claude Code (live searches, `flight_dates`, `compare_destinations`, trips, watches, history, alerts, `changes_since` and `send_push` for a scheduled Claude watcher).
 - **Dashboard** at `http://127.0.0.1:5210` and in a small Mac app (`Travel Hub.app`, a Swift WebKit window).

@@ -1,6 +1,6 @@
 import type { SqlDriver } from "@travel-hub/watch";
 import { type Booking, bookedParts, dateOf, listBookings } from "./bookings.ts";
-import { addDays, addMonths, daysBetween, today } from "./dates.ts";
+import { addDays, addMonths, dayAt, daysBetween, today } from "./dates.ts";
 import type { Deps } from "./deps.ts";
 import { airportPlace } from "./places.ts";
 import type { Trip } from "./trips.ts";
@@ -97,12 +97,15 @@ export function tripPlaces(trip: Trip, bookings: Booking[]): TripPlace[] {
     const stay = spec.stays.find((s) => s.after_leg === leg.id);
     const label = stay?.label ?? spec.gap_places?.[leg.id] ?? (b?.to ?? leg.to.join("/"));
     const tidy = (s: string) => s.split(",")[0]!.trim();
-    // "Chania Crete" is a hotel search, not a place name: try it shorter and shorter.
-    const words = tidy(stay?.query ?? "").split(/\s+/).filter(Boolean);
-    const names = [...new Set([tidy(label), ...words.map((_, k) => words.slice(0, words.length - k).join(" "))])].filter((s) => s.length > 2 && !/^[A-Z]{3}(\/|$)/.test(s));
+    // "Chania Crete" is a hotel search and "Quebec City" is listed as Québec: try each shorter and shorter.
+    const shorter = (s: string) => tidy(s).split(/\s+/).map((_, k, words) => words.slice(0, words.length - k).join(" ")).filter((x, k) => k === 0 || !NO_PLACE.test(x));
+    const names = [...new Set([tidy(label), tidy(stay?.query ?? ""), ...shorter(label), ...shorter(stay?.query ?? "")])].filter((s) => s.length > 2 && !/^[A-Z]{3}(\/|$)/.test(s));
     return [{ leg_id: leg.id, label, names, country: airportPlace(b?.to ?? leg.to[0]!)?.country ?? null, from, to: later(from, to) }];
   });
 }
+
+/** What's left of a name that says nothing about where: "Old" of "Old Town Dubrovnik". */
+const NO_PLACE = /^(?:the|old|new|san|santa|saint|st\.?|los|las|cape|lake|mount|port|north|south|east|west|central|downtown|city|town|old town|beach|island|hotel|grand|la|el|le)$/i;
 
 const earlier = (a: string, b: string) => (b < a ? b : a);
 const later = (a: string, b: string) => (b > a ? b : a);
@@ -206,7 +209,7 @@ export function openMeteo(getJson: (url: string) => Promise<unknown>, now: () =>
     async usual(at, from, to) {
       const length = daysBetween(from, to) + 1;
       // The record runs a few days behind.
-      const known = addDays(now().toISOString().slice(0, 10), -7);
+      const known = addDays(dayAt(now(), "UTC"), -7);
       const starts: string[] = [];
       for (let back = 0; starts.length < YEARS && back < 50; back++) {
         const start = addMonths(from, -12 * back);
