@@ -59,6 +59,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 06:23 UTC | lock | B20
 2026-12-28 06:24 UTC | done | B20 | A hotel's details list the people set up and anyone else who left a verdict there, so an old name's no can be seen and cleared. Done in the browser too: pressing No again removed Ruled out. The listing rule is a new function, so its test was not run against the old code. Seen at 1440 px light and 375 px dark. All bugs B1 to B21 are done; next is T13. Subagents: none
 
+2026-12-28 07:06 UTC | lock | T13
+
 ## For the owner
 
 - **2026-12-28, all items:** merged `claude/wip-` branches can't be deleted from the cloud (the git server answers 403). An item logged `done` is finished even if its branch still exists; delete them on GitHub's branches page.
