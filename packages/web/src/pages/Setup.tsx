@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { api } from "../api.ts";
+import { api, DEMO } from "../api.ts";
 import { Card, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
+import { DemoSetup } from "../demo/DemoSetup.tsx";
 import { ago, moment } from "../lib/format.ts";
 import { useGet, useSend, useStatus } from "../lib/hooks.ts";
 
 /** Who the team plans for: names offered for answers and notes. Kept in the private database. */
-function People() {
+export function People() {
   const saved = useGet<{ people: string[] }>("/api/people").data?.people;
   const [text, setText] = useState<string | null>(null);
   const send = useSend((people: string[]) => api<{ people: string[] }>("/api/people", { people }, "PUT"));
@@ -45,7 +46,7 @@ function Wake() {
   );
 }
 
-function Row({ label, ok, children }: { label: string; ok: boolean | null; children: React.ReactNode }) {
+export function Row({ label, ok, children }: { label: string; ok: boolean | null; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-3 border-t border-line-soft px-4 py-3 first:border-t-0 max-sm:grid-cols-1 max-sm:gap-1">
       <div className="flex items-center gap-2 text-[13px] font-medium">
@@ -63,7 +64,10 @@ function Row({ label, ok, children }: { label: string; ok: boolean | null; child
 
 const Cmd = ({ children }: { children: string }) => <code className="rounded bg-raised px-1.5 py-0.5 text-[12px] break-all text-ink">{children}</code>;
 
-export function Setup() {
+/** Only the real hub has anything to set up; the demo's page says what each part does. */
+export const Setup = DEMO ? DemoSetup : HubSetup;
+
+function HubSetup() {
   const { data, error } = useStatus();
   const [test, setTest] = useState<string | null>(null);
   if (error) return <ErrorNote error={error} />;

@@ -1,4 +1,5 @@
 import type { DealRating, HotelProfile } from "@travel-hub/core";
+import { DEMO } from "../api.ts";
 import { ExternalIcon } from "./icons.tsx";
 
 const WORD: Record<DealRating["verdict"], string> = { great: "Great deal", good: "Good price", typical: "Typical", high: "High", unknown: "" };
@@ -35,6 +36,8 @@ const LINK_ORDER = ["google_photos", "google_maps", "tripadvisor", "google_hotel
 
 /** Photos, map and reviews first, then the profile's own links. */
 export function HotelLinks({ links, only }: { links: Record<string, string>; only?: string[] }) {
+  // The demo's hotels don't exist, so photos, maps and reviews would show somebody else's.
+  if (DEMO) return only ? null : <p className="text-[12.5px] text-muted">In the real hub, photos, a map and reviews open from here. This hotel is made up.</p>;
   const keys = Object.keys(links).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   const shown = only ? keys.filter((k) => only.includes(k)) : keys;
   if (shown.length === 0) return null;
