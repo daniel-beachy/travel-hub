@@ -1,4 +1,4 @@
-import type { Booking, HotelProfile, TripPlan, Verdict } from "@travel-hub/core";
+import type { Booking, HotelProfile, Readiness, TripPlan, Verdict } from "@travel-hub/core";
 import { useState } from "react";
 import { api, docLink } from "../api.ts";
 import { clock, day, dayShort, plural } from "../lib/format.ts";
@@ -6,6 +6,7 @@ import { useMoney } from "../lib/money.ts";
 import { verdictNames } from "../lib/verdicts.ts";
 import { useGet, useSend } from "../lib/hooks.ts";
 import { ExternalIcon } from "./icons.tsx";
+import { ReadinessCard } from "./Readiness.tsx";
 import { Card, Empty } from "./Shell.tsx";
 
 const LEVEL: Record<TripPlan["checks"][number]["level"], { label: string; tone: string }> = {
@@ -23,7 +24,7 @@ export const planAttention = (plan: TripPlan) => plan.checks.filter((c) => c.lev
 const when = (s: string) => (s.length > 10 ? `${day(s)}, ${clock(s)}` : day(s));
 
 /** The trip's bookings: does it fit, each booking, and the trip day by day. */
-export function BookingsTab({ plan, slug }: { plan: TripPlan; slug: string }) {
+export function BookingsTab({ plan, readiness, slug }: { plan: TripPlan; readiness: Readiness; slug: string }) {
   const money = useMoney();
   const [showCancelled, setShowCancelled] = useState(false);
   const serious = plan.checks.filter((c) => c.level === "problem" || c.level === "warn");
@@ -44,6 +45,8 @@ export function BookingsTab({ plan, slug }: { plan: TripPlan; slug: string }) {
           </ul>
         )}
       </Card>
+
+      <ReadinessCard readiness={readiness} slug={slug} />
 
       <Card title="Bookings" action={undefined}>
         {plan.bookings.length === 0 ? (

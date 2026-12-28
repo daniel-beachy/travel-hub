@@ -1,7 +1,7 @@
 import { today } from "../dates.ts";
 import { dismissAlert, getWatch, InvalidInput, listAlerts, listSeries, listWatches, NotFound, pricesSince, seriesHistory, setPaused, setTarget } from "@travel-hub/watch";
 import { Hono } from "hono";
-import { addNote, answerQuestion, getPeople, listFindings, listNotes, listQuestions, listRuns, setPeople, tripPicks, updateFinding } from "../agency.ts";
+import { addNote, answerQuestion, getPeople, listFindings, listNotes, listQuestions, listRuns, setPeople, tripPicks } from "../agency.ts";
 import { listBookings, tripPlan } from "../bookings.ts";
 import { checkAndNotify } from "../check.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
@@ -13,6 +13,7 @@ import { tripOverview } from "../overview.ts";
 import { pageState } from "../pages.ts";
 import type { RankOptions } from "../ranking.ts";
 import { watchFreshness } from "../ratings.ts";
+import { answerReadiness, loadReadiness, settleFinding } from "../readiness.ts";
 import { getTrip, listTrips, tripOwner } from "../trips.ts";
 import { getWake } from "../wake.ts";
 import { allWork } from "../work.ts";
@@ -89,7 +90,14 @@ export function createApp(deps: AppDeps) {
   /** Bookings by day, the fit check and deadlines. */
   app.get("/trips/:id/plan", async (c) => {
     const trip = await getTrip(deps.db, c.req.param("id"));
-    return c.json(tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), today(deps)));
+    return c.json({ ...tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), today(deps)), readiness: await loadReadiness(deps, trip) });
+  });
+
+  /** Settle one item of the readiness list (ok, not_needed), or open it again. Items marked "check this" need rule_checked. */
+  app.put("/trips/:id/readiness/:item", async (c) => {
+    const trip = await getTrip(deps.db, c.req.param("id"));
+    const body = (await c.req.json().catch(() => ({}))) as { status?: string; rule_checked?: boolean; note?: string; by?: string };
+    return c.json({ readiness: await answerReadiness(deps, trip, c.req.param("item"), body) });
   });
 
   /** The offline guide, as the one file that goes on the phone. ?download=1 saves it. */
@@ -177,7 +185,7 @@ export function createApp(deps: AppDeps) {
 
   app.patch("/findings/:id", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { status?: string; snoozed_until?: string };
-    return c.json({ finding: await updateFinding(deps.db, Number(c.req.param("id")), body, deps.now()) });
+    return c.json({ finding: await settleFinding(deps, Number(c.req.param("id")), body) });
   });
 
   app.post("/notes", async (c) => {

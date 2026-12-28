@@ -1,17 +1,17 @@
 import { AIRPORTS } from "./airports.ts";
 import { addDays } from "./dates.ts";
 
-export interface Place {
+export interface AirportPlace {
   /** ISO 3166 two-letter code. */
   country: string;
   /** IANA time zone. */
   zone: string;
 }
 
-let index: Map<string, Place> | null = null;
+let index: Map<string, AirportPlace> | null = null;
 
 /** Where an airport is, or null when the table doesn't know its code. */
-export function airportPlace(code: string): Place | null {
+export function airportPlace(code: string): AirportPlace | null {
   if (!index) {
     index = new Map();
     for (const [key, codes] of Object.entries(AIRPORTS)) {
@@ -22,10 +22,15 @@ export function airportPlace(code: string): Place | null {
   return index.get(code) ?? null;
 }
 
-/** "Greece" for "GR"; the code itself if there's no such country. */
+const NAMES: Record<string, string> = { GB: "the UK", CZ: "Czechia", TR: "Türkiye" };
+/** Names that read wrong without "the". */
+const THE = new Set("US NL BS DO PH AE MV KY SC MH KM GM CF CG CD SB FO FK CK TC VI VG".split(" "));
+
+/** "Greece" for "GR", "the Netherlands" for "NL"; the code itself if there's no such country. */
 export function countryName(code: string): string {
   try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
+    const name = NAMES[code] ?? new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
+    return THE.has(code) ? `the ${name}` : name;
   } catch {
     return code;
   }
