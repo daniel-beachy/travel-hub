@@ -48,6 +48,7 @@ export interface DeskTrip {
   status: Trip["status"];
   starts: string;
   days_away: number;
+  currency: string;
   best_total_cents: number | null;
   open_findings: number;
   open_questions: number;
@@ -66,7 +67,7 @@ export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "timeZone" | "n
   const findings = (await listFindings(deps.db, now, { limit: 300, time_zone: deps.timeZone })).filter(live);
   const questions = (await listQuestions(deps.db, { status: "open" })).filter(live);
   const runs = await listRuns(deps.db, { since: new Date(now.getTime() - 30 * 86400_000).toISOString(), limit: 500 });
-  const tripName = new Map(trips.map((t) => [t.id, { slug: t.slug, name: t.name }]));
+  const tripName = new Map(trips.map((t) => [t.id, { slug: t.slug, name: t.name, currency: t.spec.currency }]));
 
   const needs = [
     ...findings.filter((f) => f.action).map((f) => ({ type: "finding" as const, finding: f, trip: f.trip_id ? (tripName.get(f.trip_id) ?? null) : null })),
@@ -94,6 +95,7 @@ export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "timeZone" | "n
       status: t.status,
       starts,
       days_away: daysBetween(day, starts),
+      currency: t.spec.currency,
       best_total_cents: t.best_total_cents,
       open_findings: mine.length,
       open_questions: questions.filter((q) => q.trip_id === t.id).length,
@@ -107,7 +109,7 @@ export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "timeZone" | "n
   const horizon = addDays(day, 45);
   const deadlines = [
     ...findings.filter((f) => f.due_on && f.due_on <= horizon).map((f) => ({ date: f.due_on!, text: f.title, trip: f.trip_id ? (tripName.get(f.trip_id) ?? null) : null, finding_id: f.id })),
-    ...deskTrips.filter((t) => t.starts <= horizon && t.starts >= day).map((t) => ({ date: t.starts, text: `${t.name} starts`, trip: { slug: t.slug, name: t.name }, finding_id: null })),
+    ...deskTrips.filter((t) => t.starts <= horizon && t.starts >= day).map((t) => ({ date: t.starts, text: `${t.name} starts`, trip: { slug: t.slug, name: t.name, currency: t.currency }, finding_id: null })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
   const health = await hubHealth(deps);

@@ -5,7 +5,7 @@ import { api, type SeriesView, type Watch } from "../api.ts";
 import { CheckNowButton } from "../components/CheckNow.tsx";
 import { LineChart } from "../components/LineChart.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
-import { ago, dollarsText, moment, money, parseDollars } from "../lib/format.ts";
+import { ago, currencySign, moment, money, parsePrice, priceText } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
 
 export function WatchPage() {
@@ -17,7 +17,7 @@ export function WatchPage() {
   const [target, setTarget] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
-    setTarget(data?.watch.target_cents ? dollarsText(data.watch.target_cents) : "");
+    setTarget(data?.watch.target_cents ? priceText(data.watch.target_cents) : "");
   }, [data?.watch.target_cents]);
 
   const history = useGet<{ history: { observed_at: string; price_cents: number | null }[] }>(selected ? `/api/watches/${id}/history?series=${encodeURIComponent(selected)}` : null);
@@ -26,6 +26,7 @@ export function WatchPage() {
   if (isLoading || !data) return <Loading />;
   const { watch } = data;
   const isStay = watch.kind === "stay";
+  const currency = String(watch.params.currency ?? "USD");
   const rows = data.series
     .filter((s) => !isStay || allHotels || s.shortlisted)
     .sort((a, b) => (a.last_price_cents ?? Number.POSITIVE_INFINITY) - (b.last_price_cents ?? Number.POSITIVE_INFINITY));
@@ -43,7 +44,7 @@ export function WatchPage() {
   }
 
   function saveTarget() {
-    const cents = target.trim() ? parseDollars(target) : null;
+    const cents = target.trim() ? parsePrice(target, currency) : null;
     if (target.trim() && cents === null) setSaveError("That isn't a price this can read. Type it like 450 or 450.50.");
     else void patch({ target_cents: cents });
   }
@@ -89,7 +90,7 @@ export function WatchPage() {
       <div className="grid gap-4">
         <Card title={rows.find((r) => r.series === current)?.label ?? "Price history"}>
           {watch.prices_from && <p className="px-4 pt-1 text-[12px] text-muted">Prices since {moment(watch.prices_from)}, when the search changed. Earlier prices were for a different search.</p>}
-          <div className="px-3 pt-2 pb-3">{history.data ? <LineChart points={history.data.history} /> : <Loading />}</div>
+          <div className="px-3 pt-2 pb-3">{history.data ? <LineChart points={history.data.history} currency={currency} /> : <Loading />}</div>
         </Card>
 
         <Card
@@ -135,9 +136,9 @@ export function WatchPage() {
                           <SeriesLabel label={s.label ?? s.series} />
                         </button>
                       </td>
-                      <td className="num py-1.5 pr-3 text-right">{money(s.last_price_cents)}</td>
-                      <td className="num py-1.5 pr-3 text-right text-good">{money(s.low_cents)}</td>
-                      <td className="num py-1.5 pr-3 text-right text-muted max-sm:hidden">{money(s.high_cents)}</td>
+                      <td className="num py-1.5 pr-3 text-right">{money(s.last_price_cents, s.currency)}</td>
+                      <td className="num py-1.5 pr-3 text-right text-good">{money(s.low_cents, s.currency)}</td>
+                      <td className="num py-1.5 pr-3 text-right text-muted max-sm:hidden">{money(s.high_cents, s.currency)}</td>
                       <td className="num py-1.5 pr-2 text-right text-muted max-sm:hidden">{s.observations}</td>
                     </tr>
                   ))}
@@ -153,7 +154,7 @@ export function WatchPage() {
               Target price (alert when anything here drops to it)
               <span className="flex gap-2">
                 <span className="field flex items-center gap-1">
-                  $
+                  {currencySign(currency)}
                   <input
                     inputMode="decimal"
                     className="w-24 bg-transparent outline-none"
@@ -161,7 +162,7 @@ export function WatchPage() {
                     placeholder="none"
                     onChange={(e) => setTarget(e.target.value)}
                     aria-invalid={saveError !== null}
-                    aria-label="Target price in dollars"
+                    aria-label={`Target price in ${currency}`}
                   />
                 </span>
                 <button type="button" className="btn" onClick={saveTarget}>

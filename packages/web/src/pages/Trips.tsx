@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import type { TripSummary } from "../api.ts";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
-import { ago, money, tripRange } from "../lib/format.ts";
+import { ago, money, plural, tripRange } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
 
 export function Trips() {
@@ -23,7 +23,7 @@ export function Trips() {
                 <div className="min-w-0">
                   <div className="font-serif text-[18px] leading-snug tracking-tight">{t.name}</div>
                   <div className="mt-0.5 text-[12.5px] text-muted">
-                    {tripRange(t.legs[0]!.dates.from, t.legs.at(-1)!.dates.to)} · {t.legs.length} flights{t.stays.length ? ` · ${t.stays.map((s) => s.label).join(", ")}` : ""} · {t.travelers} travelers
+                    {tripRange(t.legs[0]!.dates.from, t.legs.at(-1)!.dates.to)} · {t.legs.length} flights{t.stays.length ? ` · ${t.stays.map((s) => s.label).join(", ")}` : ""} · {plural(t.travelers, "traveler")}
                   </div>
                 </div>
                 <span className="chip">{t.status}</span>
@@ -31,7 +31,7 @@ export function Trips() {
               <div className="mt-3 flex items-end justify-between gap-3">
                 <div>
                   <div className="eyebrow">{t.status === "planning" ? "Cheapest whole trip" : "Whole trip"}</div>
-                  <div className="num text-[22px] font-semibold tracking-tight">{money(t.best_total_cents)}</div>
+                  <div className="num text-[22px] font-semibold tracking-tight">{money(t.best_total_cents, t.currency)}</div>
                 </div>
                 <div className="text-right text-[12px] text-muted">
                   checked {ago(t.last_checked_at)}

@@ -186,14 +186,14 @@ await Promise.all([
     await row.getByText("Ruled out").waitFor({ timeout: 5000 });
   }),
   walk("set a target and pause a watch", `/watches/${watches.find((w) => w.active).id}`, async (p) => {
-    await p.getByLabel("Target price in dollars").fill("900");
+    await p.getByLabel("Target price in USD").fill("900");
     await p.getByRole("button", { name: "Save target" }).click();
     await p.getByRole("button", { name: "Pause this watch" }).click();
     await p.getByRole("button", { name: "Resume this watch" }).waitFor({ timeout: 5000 });
-    if ((await p.getByLabel("Target price in dollars").inputValue()) !== "900") throw new Error("the target wasn't kept");
+    if ((await p.getByLabel("Target price in USD").inputValue()) !== "900") throw new Error("the target wasn't kept");
   }),
   walk("type a target with cents, then one that can't be read", `/watches/${watches.find((w) => w.active).id}`, async (p) => {
-    const field = p.getByLabel("Target price in dollars");
+    const field = p.getByLabel("Target price in USD");
     const save = p.getByRole("button", { name: "Save target" });
     const saved = () => p.evaluate(async (id) => (await (await window.__demo(`/api/watches/${id}`)).json()).watch.target_cents, watches.find((w) => w.active).id);
     await field.fill("450.50");

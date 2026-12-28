@@ -69,6 +69,7 @@ export interface TripSummary {
   legs: LegSpec[];
   stays: { id: string; label: string }[];
   travelers: number;
+  currency: string;
   best_total_cents: number | null;
   best_at: string | null;
   last_checked_at: string | null;
@@ -77,6 +78,7 @@ export interface TripSummary {
 
 export interface WatchSummary extends Watch {
   trip: { id: number; slug: string; name: string } | null;
+  currency: string;
   series_count: number;
   priced_count: number;
   cheapest: { series: string; label: string | null; price_cents: number | null; low_cents: number | null } | null;

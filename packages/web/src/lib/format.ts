@@ -1,36 +1,52 @@
 import { nowMs } from "./clock.ts";
 
-const whole = new Map<string, Intl.NumberFormat>();
+const formats = new Map<string, Intl.NumberFormat>();
 
-/** $1,234, or €1,234 or SEK 1,234 for another currency (travel prices read best without cents). */
-export function money(cents: number | null | undefined, currency = "USD"): string {
-  if (cents === null || cents === undefined) return "—";
-  let f = whole.get(currency);
+function formatIn(currency: string, notation: "standard" | "compact"): Intl.NumberFormat {
+  const key = `${currency} ${notation}`;
+  let f = formats.get(key);
   if (!f) {
-    f = new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 });
-    whole.set(currency, f);
+    const how = { notation, maximumFractionDigits: notation === "compact" ? 1 : 0 } as const;
+    try {
+      f = new Intl.NumberFormat("en-US", { style: "currency", currency, ...how });
+    } catch {
+      f = new Intl.NumberFormat("en-US", how); // not a currency code: the number alone
+    }
+    formats.set(key, f);
   }
-  return f.format(Math.round(cents / 100));
+  return f;
 }
 
+/**
+ * $1,234, or €1,234 or SEK 1,234 for another currency (travel prices read best without cents).
+ * The currency is always asked for: on a trip's pages, take `useMoney()`, which knows the trip's.
+ */
+export function money(cents: number | null | undefined, currency: string): string {
+  if (cents === null || cents === undefined) return "—";
+  return formatIn(currency, "standard").format(Math.round(cents / 100));
+}
+
+/** "$", "€" or "SEK": what `money` writes before a price. */
+export const currencySign = (currency: string): string => formatIn(currency, "standard").formatToParts(1).find((p) => p.type === "currency")?.value ?? currency;
+
 /** Cents from a price someone typed ("450", "450.50", "$1,234.50"); null when it can't be read as one above zero. */
-export function parseDollars(text: string): number | null {
-  const m = /^\$?\s*(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/.exec(text.trim());
+export function parsePrice(text: string, currency: string): number | null {
+  let t = text.trim();
+  for (const sign of [currencySign(currency), currency]) if (t.toUpperCase().startsWith(sign.toUpperCase())) t = t.slice(sign.length).trim();
+  const m = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/.exec(t);
   if (!m) return null;
   const cents = Number(m[1]!.replaceAll(",", "")) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
   return cents > 0 && Number.isSafeInteger(cents) ? cents : null;
 }
 
 /** A price as text for a field: "450" or "450.50". */
-export const dollarsText = (cents: number): string => (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100));
+export const priceText = (cents: number): string => (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100));
 
-/** $1.2K for tight spots. */
-export function moneyCompact(cents: number): string {
-  const d = cents / 100;
-  if (d >= 10_000) return `$${Math.round(d / 1000)}K`;
-  if (d >= 1000) return `$${(d / 1000).toFixed(1).replace(/\.0$/, "")}K`;
-  return `$${Math.round(d)}`;
-}
+/** $12.3K for tight spots. */
+export const moneyCompact = (cents: number, currency: string): string => formatIn(currency, "compact").format(cents / 100);
+
+/** "Out: fares for 2 travelers by day" */
+export const fareTitle = (label: string, travelers: number): string => `${label}: fares for ${plural(travelers, "traveler")} by day`;
 
 function parse(date: string): Date {
   const [y, m, d] = date.split("-").map(Number);

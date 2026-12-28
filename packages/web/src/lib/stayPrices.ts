@@ -14,13 +14,13 @@ export function stayPrices(h: Pick<HotelRow, "prices">, d: StayDates): { shown: 
 }
 
 /** What a tapped price says: its rating, what it comes to with taxes, and the same check-in for other nights. */
-export function stayPriceNote({ shown, others }: ReturnType<typeof stayPrices>): string {
+export function stayPriceNote({ shown, others }: ReturnType<typeof stayPrices>, currency: string): string {
   if (!shown) return "";
   return [
     shown.deal?.summary,
-    shown.nightly_with_taxes_cents ? `${money(shown.nightly_with_taxes_cents)}/night with taxes and fees` : null,
+    shown.nightly_with_taxes_cents ? `${money(shown.nightly_with_taxes_cents, currency)}/night with taxes and fees` : null,
     others.length ? `this price is for ${plural(shown.nights, "night")}` : null,
-    ...others.map((o) => `${plural(o.price.nights, "night")} (out ${dayShort(o.check_out)}): ${money(o.price.nightly_cents)}/night`),
+    ...others.map((o) => `${plural(o.price.nights, "night")} (out ${dayShort(o.check_out)}): ${money(o.price.nightly_cents, currency)}/night`),
   ]
     .filter(Boolean)
     .join(" · ");

@@ -1,7 +1,8 @@
 import type { RankedTrip, Tier, TripOverview } from "@travel-hub/core";
 import { useState } from "react";
 import { docLink, type TripTeam } from "../api.ts";
-import { ago, dayShort, money, plural } from "../lib/format.ts";
+import { ago, dayShort, plural } from "../lib/format.ts";
+import { useMoney } from "../lib/money.ts";
 import { useGet } from "../lib/hooks.ts";
 import { Markdown } from "./Markdown.tsx";
 import { Card, Empty, ErrorNote, Loading } from "./Shell.tsx";
@@ -19,6 +20,7 @@ const allBooked = (r: RankedTrip | null) => !!r && [...r.legs, ...r.stays].every
 
 /** The best whole trip per meal plan, plus the team's best-value pick. */
 export function TierCards({ tiers, sort, hotels }: { tiers: Tier[]; sort: "per_night" | "total"; hotels: Map<string, HotelRow> }) {
+  const money = useMoney();
   const [why, setWhy] = useState(false);
   if (!tiers.length) return null;
   const pick = tiers.find((t) => t.id === "pick");

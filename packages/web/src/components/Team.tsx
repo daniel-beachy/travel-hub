@@ -3,7 +3,8 @@ import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 import { type AgentRun, api, DEMO, type Finding, type Question, type TeamNote } from "../api.ts";
 import { todayPlus } from "../lib/clock.ts";
-import { ago, day, money } from "../lib/format.ts";
+import { ago, day } from "../lib/format.ts";
+import { useMoney } from "../lib/money.ts";
 import { useGet, useSend } from "../lib/hooks.ts";
 import { Markdown } from "./Markdown.tsx";
 
@@ -65,7 +66,8 @@ export function dueText(date: string): string {
 }
 
 /** One finding: title, why, what to do, and the owner's buttons. */
-export function FindingCard({ f, trip }: { f: Finding; trip?: { slug: string; name: string } | null }) {
+export function FindingCard({ f, trip }: { f: Finding; trip?: { slug: string; name: string; currency: string } | null }) {
+  const money = useMoney();
   const [open, setOpen] = useState(false);
   const send = useSend((body: { status: string; snoozed_until?: string }) => api(`/api/findings/${f.id}`, body, "PATCH"));
   const week = todayPlus(7);
@@ -74,7 +76,7 @@ export function FindingCard({ f, trip }: { f: Finding; trip?: { slug: string; na
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className={`chip text-[11px] ${PRIORITY_CLASS[f.priority] ?? ""}`}>{f.priority === "urgent" ? "Urgent" : KIND_LABEL[f.kind]}</span>
         <span className="font-medium">{f.title}</span>
-        {f.value_cents !== null && <span className="num text-[12.5px] text-good">save about {money(f.value_cents)}</span>}
+        {f.value_cents !== null && <span className="num text-[12.5px] text-good">save about {money(f.value_cents, trip?.currency)}</span>}
       </div>
       <div className="mt-0.5 text-[12.5px] text-muted">
         {trip && (

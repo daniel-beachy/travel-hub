@@ -9,8 +9,9 @@ import { ExternalIcon } from "../components/icons.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
 import { PlanTab, TeamTab, TierCards, useTeamCount } from "../components/TripTabs.tsx";
 import { todayPlus } from "../lib/clock.ts";
-import { ago, clock, day, dayShort, daysIn, duration, money, plural, stopsLabel, tripRange } from "../lib/format.ts";
+import { ago, clock, day, dayShort, daysIn, duration, fareTitle, plural, stopsLabel, tripRange } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
+import { Currency, useCurrency, useMoney } from "../lib/money.ts";
 import { stayPriceNote, stayPrices } from "../lib/stayPrices.ts";
 
 type Overview = TripOverview;
@@ -71,12 +72,12 @@ export function Trip() {
   const hotels: HotelLookup = new Map(stays.flatMap((s) => s.hotels.map((h) => [h.key, h] as const)));
 
   return (
-    <>
+    <Currency value={trip.spec.currency}>
       <PageHeader
         title={trip.name}
         sub={
           <>
-            {tripRange(firstLeg.dates.from, lastLeg.dates.to)} · {trip.spec.travelers} travelers · prices checked {ago(lastChecked)}
+            {tripRange(firstLeg.dates.from, lastLeg.dates.to)} · {plural(trip.spec.travelers, "traveler")} · prices checked {ago(lastChecked)}
             {trip.status !== "planning" && <span className="chip ml-2">{trip.status}</span>}
           </>
         }
@@ -222,7 +223,7 @@ export function Trip() {
         <LengthTable data={data} />
 
         {legs.map((l) => (
-          <LegFares key={l.id} label={l.label} fares={l.fares} watchId={l.watch?.id ?? null} checked={l.watch?.last_checked_at ?? null} />
+          <LegFares key={l.id} label={l.label} travelers={trip.spec.travelers} fares={l.fares} watchId={l.watch?.id ?? null} checked={l.watch?.last_checked_at ?? null} />
         ))}
 
         {stays.map((s) => (
@@ -242,7 +243,7 @@ export function Trip() {
       </div>
         </>
       )}
-    </>
+    </Currency>
   );
 }
 
@@ -301,6 +302,7 @@ function placesText(nights: number, places: RankedTrip["places"]): string {
 const ROW = "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 text-[13px] sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] lg:grid-cols-[10.5rem_minmax(0,1fr)_auto]";
 
 function RankedRow({ r, origins, rank, spec, sort, hotels }: { r: RankedTrip; origins: string[]; rank: number; spec: Spec; sort: "per_night" | "total"; hotels: HotelLookup }) {
+  const money = useMoney();
   const b = r.breakdown;
   const parts = [
     ["Flights", b.fares],
@@ -322,7 +324,7 @@ function RankedRow({ r, origins, rank, spec, sort, hotels }: { r: RankedTrip; or
             {big && <span className="text-[13px] font-normal text-muted">/night</span>}
           </span>
           <span className="num text-[12.5px] text-muted">
-            {big ? `${money(r.total_cents)} total` : r.nights > 0 ? `${money(r.per_night_cents)}/night` : ""} · {money(r.total_cents / spec.travelers)} each
+            {big ? `${money(r.total_cents)} total` : r.nights > 0 ? `${money(r.per_night_cents)}/night` : ""}{spec.travelers > 1 && ` · ${money(r.total_cents / spec.travelers)} each`}
           </span>
         </div>
         <div className="num text-[12px] text-muted">{parts.map(([k, v]) => `${k} ${money(v)}`).join(" · ")}</div>
@@ -396,6 +398,7 @@ function RankedRow({ r, origins, rank, spec, sort, hotels }: { r: RankedTrip; or
 }
 
 function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Spec["stays"][number]; row?: HotelRow }) {
+  const money = useMoney();
   const deal = row?.prices[`${s.check_in}|${s.check_out}`]?.deal;
   const [why, setWhy] = useState(false);
   const whyId = useId();
@@ -459,6 +462,7 @@ function StayLines({ s, spec, row }: { s: RankedTrip["stays"][number]; spec?: Sp
 }
 
 function LengthTable({ data }: { data: Overview }) {
+  const money = useMoney();
   // Out and back the same day isn't a trip length worth comparing.
   const rows = data.ranking.by_length.filter((r) => r.nights > 0);
   if (rows.length <= 1) return null;
@@ -507,7 +511,8 @@ function LengthTable({ data }: { data: Overview }) {
   );
 }
 
-function LegFares({ label, fares, watchId, checked }: { label: string; fares: FareCell[]; watchId: number | null; checked: string | null }) {
+function LegFares({ label, travelers, fares, watchId, checked }: { label: string; travelers: number; fares: FareCell[]; watchId: number | null; checked: string | null }) {
+  const money = useMoney();
   const routes = [...new Set(fares.map((f) => `${f.from}→${f.to}`))].sort();
   const dates = [...new Set(fares.map((f) => f.date))].sort();
   const priced = fares.map((f) => f.price_cents).filter((v): v is number => v !== null);
@@ -517,7 +522,7 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
   const whyId = useId();
   return (
     <Card
-      title={`${label}: fares for 2 by day`}
+      title={fareTitle(label, travelers)}
       action={
         <>
           checked {ago(checked)}
@@ -619,6 +624,8 @@ function Older({ at, gone }: { at: string; gone?: boolean }) {
 const isDeal = (d: { verdict: string } | null | undefined) => d?.verdict === "great" || d?.verdict === "good";
 
 function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; spec?: Spec["stays"][number]; trip: string }) {
+  const money = useMoney();
+  const currency = useCurrency();
   const meals = (h: { key: string; name: string }): Meals => spec?.hotels?.[h.key]?.meals ?? (/all[\s-]*inclusive/i.test(h.name) ? "all_inclusive" : "unknown");
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -627,7 +634,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
   const whyId = useId();
   const whyNote = (h: HotelRow) => {
     const d = why?.hotel === h.key ? stay.dates.find((x) => x.check_in === why.date) : undefined;
-    return d ? stayPriceNote(stayPrices(h, d)) : "";
+    return d ? stayPriceNote(stayPrices(h, d), currency) : "";
   };
   const dealsOf = (h: HotelRow) => Object.entries(h.prices).filter(([, p]) => isDeal(p.deal)).sort(([a], [b]) => a.localeCompare(b));
   const shown = all ? stay.hotels : stay.hotels.filter((h, i) => h.shortlisted || i < 8);
@@ -696,7 +703,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                       const p = prices.shown;
                       const deal = dealWorthShowing(p?.deal) ? p!.deal! : null;
                       const tone = !deal ? "" : deal.verdict === "great" ? "rounded bg-good-wash px-1 font-semibold text-good" : deal.verdict === "good" ? "text-good" : "text-alert";
-                      const note = stayPriceNote(prices);
+                      const note = stayPriceNote(prices, currency);
                       const showing = why?.hotel === h.key && why.date === d.check_in;
                       return (
                         <td key={d.check_in} className="num py-1.5 pr-2 text-right" title={note || undefined}>
