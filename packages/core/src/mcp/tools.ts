@@ -9,7 +9,7 @@ import {
   patternCovers,
   pricesSince,
   seriesHistory,
-  setActive,
+  setPaused,
   setSeriesTarget,
   setTarget,
 } from "@travel-hub/watch";
@@ -669,7 +669,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
       properties: {
         trip: { ...tripArg, description: "Omit to create a new trip" },
         name: { type: "string" },
-        status: { type: "string", enum: ["planning", "booked", "done", "archived"], description: "Only planning trips are watched" },
+        status: { type: "string", enum: ["planning", "booked", "done", "archived"], description: "Planning trips are watched. A booked trip keeps only the watch of a stay whose booking can still be cancelled for free, until that date; done and archived trips have none" },
         notes: { type: "string" },
         spec: { type: "object" },
       },
@@ -876,6 +876,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
           label: w.label,
           kind: w.kind,
           active: w.active,
+          paused: w.paused,
           target_cents: w.target_cents,
           every_minutes: w.interval_minutes,
           last_checked_at: w.last_checked_at,
@@ -987,12 +988,12 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   },
   {
     name: "pause_watch",
-    description: "Pause or resume a watch.",
+    description: "Pause or resume a watch. A pause lasts until it's resumed here or on the dashboard, whatever is saved on the trip. A trip that's booked, done or archived switches its own watches off; resuming can't switch those on.",
     inputSchema: { type: "object", properties: { watch_id: { type: "integer" }, paused: { type: "boolean" } }, required: ["watch_id", "paused"] },
     readOnly: false,
     async run({ deps }, args) {
-      const w = await setActive(deps.db, int(args, "watch_id", 0, 1, 1e9), !bool(args, "paused", true), deps.now());
-      return { id: w.id, label: w.label, active: w.active };
+      const w = await setPaused(deps.db, int(args, "watch_id", 0, 1, 1e9), bool(args, "paused", true), deps.now());
+      return { id: w.id, label: w.label, active: w.active, paused: w.paused, ...(w.wanted ? {} : { note: "Off either way: its trip is booked, done or archived, or no longer has this part" }) };
     },
   },
   {

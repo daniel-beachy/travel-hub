@@ -1,6 +1,6 @@
 import { type Alert, alertsSince, first, formatMoney, getSetting, InvalidInput, judgeWatch, checkHistory, listSeries, listWatches, type SqlDriver, setSetting, type Watch } from "@travel-hub/watch";
 import { listNotes, listQuestions, tripPicks } from "./agency.ts";
-import { beatsFor, BOOKED_QUIET_REASON } from "./bookingAlerts.ts";
+import { beatsFor, quietBecauseBooked } from "./bookingAlerts.ts";
 import { bookedParts, listBookings } from "./bookings.ts";
 import { daysBetween } from "./dates.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
@@ -111,7 +111,7 @@ async function lastFullRun(db: SqlDriver, trip: Trip): Promise<FullRun | undefin
 /** Alerts since then whose price still stands: a drop that's already gone isn't work. */
 async function standingAlerts(db: SqlDriver, trip: Trip, watches: Watch[], since: string, now: Date): Promise<string[]> {
   const out: string[] = [];
-  const alerts = (await alertsSince(db, since, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) })).filter((a) => a.push_skipped !== BOOKED_QUIET_REASON);
+  const alerts = (await alertsSince(db, since, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) })).filter((a) => !quietBecauseBooked(a.push_skipped));
   const booked = bookedParts(await listBookings(db, trip.id));
   for (const w of watches) {
     const mine = alerts.filter((a) => a.watch_id === w.id && a.series && (!w.prices_from || a.created_at >= w.prices_from));

@@ -51,7 +51,7 @@ export function WatchPage() {
             <Link className="tap text-accent hover:underline" to="/watches">
               ← All watches
             </Link>{" "}
-            · checked {ago(watch.last_checked_at)} · {watch.active ? `next ${ago(watch.next_check_at)}` : "paused"}
+            · checked {ago(watch.last_checked_at)} · {watch.active ? `next ${ago(watch.next_check_at)}` : watch.wanted ? "paused" : "off"}
           </>
         }
       >
@@ -162,9 +162,13 @@ export function WatchPage() {
                 </button>
               </span>
             </label>
-            <button type="button" className="btn" onClick={() => patch({ active: !watch.active })}>
-              {watch.active ? "Pause this watch" : "Resume this watch"}
-            </button>
+            {watch.wanted ? (
+              <button type="button" className="btn" onClick={() => patch({ active: !watch.active })}>
+                {watch.active ? "Pause this watch" : "Resume this watch"}
+              </button>
+            ) : (
+              <p className="text-[12.5px] text-muted sm:pb-1.5">Off: its trip is booked, done or archived, or no longer has this part.</p>
+            )}
             {saveError && <span className="text-[12px] text-alert">{saveError}</span>}
           </div>
         </Card>

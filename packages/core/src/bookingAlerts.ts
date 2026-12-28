@@ -8,6 +8,9 @@ import { mealsFor, stayCosts } from "./ranking.ts";
 import type { Meals, Trip } from "./trips.ts";
 
 export const BOOKED_QUIET_REASON = "stay is booked: only hotels that beat the booking push";
+export const FLIGHT_BOOKED_QUIET_REASON = "flight is booked: its prices no longer push";
+/** Kept off the phone because that part of the trip is booked: no reason to wake the team or start a run either. */
+export const quietBecauseBooked = (reason: string | null | undefined): boolean => reason === BOOKED_QUIET_REASON || reason === FLIGHT_BOOKED_QUIET_REASON;
 /** At most this many `beats_booking` alerts per stay per check, biggest saving first. */
 export const BEATS_PER_CHECK = 3;
 /** A hotel's `beats_booking` alert repeats only if its price falls at least this much further. */
@@ -72,17 +75,18 @@ export async function beatsFor(db: SqlDriver, trip: Trip, watch: Watch, booking:
 }
 
 /**
- * After a stay watch's check: when the stay is booked, keep the watch's own alerts
- * (new lows, deals, targets) off the phone and raise `beats_booking` for hotels that
- * beat the booking like for like. Returns the alerts raised.
+ * After a flight or stay watch's check: when that part is booked, keep the watch's own alerts
+ * (new lows, deals, targets) off the phone, and for a stay raise `beats_booking` for hotels
+ * that beat the booking like for like. Returns the alerts raised.
  */
 export async function bookingAlerts(db: SqlDriver, trip: Trip, watch: Watch, watchAlerts: Alert[], now: Date): Promise<Alert[]> {
-  if (watch.kind !== "stay") return [];
-  const stayId = /\/stay:([^/]+)$/.exec(watch.owner_ref ?? "")?.[1];
-  const booking = stayId ? bookedParts(await listBookings(db, trip.id)).stays.get(stayId) : undefined;
+  const part = /\/(leg|stay):([^/]+)$/.exec(watch.owner_ref ?? "");
+  if (!part) return [];
+  const booking = bookedParts(await listBookings(db, trip.id))[part[1] === "leg" ? "legs" : "stays"].get(part[2]!);
   if (!booking) return [];
   const quiet = watchAlerts.filter((a) => a.watch_id === watch.id && (a.kind === "new_low" || a.kind === "below_target" || a.kind === "deal")).map((a) => a.id);
-  if (quiet.length) await skipPush(db, quiet, BOOKED_QUIET_REASON);
+  if (quiet.length) await skipPush(db, quiet, part[1] === "leg" ? FLIGHT_BOOKED_QUIET_REASON : BOOKED_QUIET_REASON);
+  if (part[1] === "leg") return [];
 
   const beats = await beatsFor(db, trip, watch, booking, now);
   if (!beats.length) return [];

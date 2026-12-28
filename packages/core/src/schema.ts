@@ -39,6 +39,18 @@ CREATE TABLE hotel_profiles (
     id: "travel:0005_run_work",
     sql: "ALTER TABLE agent_runs ADD COLUMN work TEXT; ALTER TABLE agent_runs ADD COLUMN preferred TEXT;",
   },
+  {
+    // A watch that was off though its trip wants it had been paused by the owner.
+    id: "travel:0006_paused_watches",
+    sql: `
+UPDATE watches SET paused = 1, active = 1 WHERE active = 0 AND namespace = 'travel' AND (
+  owner_ref IS NULL
+  OR owner_ref IN (SELECT 'trip:' || t.id || '/leg:' || json_extract(j.value, '$.id') FROM trips t, json_each(t.spec, '$.legs') j WHERE t.status = 'planning')
+  OR owner_ref IN (SELECT 'trip:' || t.id || '/stay:' || json_extract(j.value, '$.id') FROM trips t, json_each(t.spec, '$.stays') j WHERE t.status = 'planning')
+  OR (kind = 'page' AND EXISTS (SELECT 1 FROM trips t WHERE t.status IN ('planning', 'booked') AND watches.owner_ref LIKE 'trip:' || t.id || '/%'))
+);
+`,
+  },
 ];
 
 /** Every migration for the hub's database, watch core first. */

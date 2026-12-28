@@ -1,4 +1,4 @@
-import { dismissAlert, getWatch, InvalidInput, listAlerts, listSeries, listWatches, NotFound, pricesSince, seriesHistory, setActive, setTarget } from "@travel-hub/watch";
+import { dismissAlert, getWatch, InvalidInput, listAlerts, listSeries, listWatches, NotFound, pricesSince, seriesHistory, setPaused, setTarget } from "@travel-hub/watch";
 import { Hono } from "hono";
 import { addNote, answerQuestion, getPeople, listFindings, listNotes, listQuestions, listRuns, setPeople, tripPicks, updateFinding } from "../agency.ts";
 import { listBookings, tripPlan } from "../bookings.ts";
@@ -230,7 +230,7 @@ export function createApp(deps: AppDeps) {
       if (body.target_cents !== null && !(Number.isInteger(body.target_cents) && body.target_cents > 0)) throw new InvalidInput("target_cents must be a positive whole number or null");
       await setTarget(deps.db, id, body.target_cents, deps.now());
     }
-    if (body.active !== undefined) await setActive(deps.db, id, !!body.active, deps.now());
+    if (body.active !== undefined) await setPaused(deps.db, id, !body.active, deps.now());
     return c.json({ watch: await getWatch(deps.db, id) });
   });
 

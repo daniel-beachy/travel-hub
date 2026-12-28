@@ -147,7 +147,7 @@ async function trip(args: string[]): Promise<number> {
       if (!existing && input.name) existing = (await listTrips(db, { includeArchived: true })).find((t) => t.name === input.name)?.slug;
       const { trip, watches } = await saveTrip(db, { id_or_slug: existing, name: input.name, status: input.status, notes: input.notes, spec: input.spec }, ctx.deps.now());
       console.log(`${existing ? "Updated" : "Created"} trip ${trip.slug} (#${trip.id}) with ${watches.length} watches:`);
-      for (const w of watches) console.log(`  #${w.id} ${w.label}${w.active ? "" : " (paused)"}`);
+      for (const w of watches) console.log(`  #${w.id} ${w.label}${w.active ? "" : w.wanted ? " (paused)" : " (off)"}`);
       return 0;
     }
     if (sub === "list" || !sub) {
@@ -323,7 +323,7 @@ export async function main(args: string[]): Promise<number> {
     case "watches":
       return withContext(async (ctx) => {
         for (const w of await listWatches(ctx.deps.db, { namespace: NAMESPACE })) {
-          console.log(`#${w.id} ${w.active ? "" : "(paused) "}${w.label}  every ${w.interval_minutes}m  last ${w.last_checked_at ?? "never"}  next ${w.next_check_at ?? "—"}${w.last_error ? `  ERROR ${w.last_error}` : ""}`);
+          console.log(`#${w.id} ${w.active ? "" : w.wanted ? "(paused) " : "(off) "}${w.label}  every ${w.interval_minutes}m  last ${w.last_checked_at ?? "never"}  next ${w.next_check_at ?? "—"}${w.last_error ? `  ERROR ${w.last_error}` : ""}`);
         }
         return 0;
       });

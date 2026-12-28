@@ -1,4 +1,4 @@
-import { listWatches, setActive, setSeriesTarget } from "@travel-hub/watch";
+import { listWatches, setPaused, setSeriesTarget } from "@travel-hub/watch";
 import { beforeEach, describe, expect, it } from "vitest";
 import { addNote, agencyContext, answerQuestion, askQuestion, checkAndNotify, createApp, finishRun, getTrip, type McpContext, recordWake, saveBooking, saveFinding, saveTrip, setWorkRules, startRun, TOOLS, type Trip, tripWork } from "../src/index.ts";
 import { setup, spec } from "./fixtures.ts";
@@ -40,7 +40,7 @@ describe("how much a scheduled run has to do", () => {
     expect(await now()).toMatchObject({ work: "light", reasons: ["Nothing new since the last full run; flights are still being watched"] });
     await check();
     expect((await now()).work).toBe("light");
-    for (const w of await listWatches(s.deps.db)) if (w.kind === "flight") await setActive(s.deps.db, w.id, false, s.deps.now());
+    for (const w of await listWatches(s.deps.db)) if (w.kind === "flight") await setPaused(s.deps.db, w.id, true, s.deps.now());
     expect((await now()).work).toBe("none");
   });
 
@@ -217,7 +217,7 @@ describe("how much a scheduled run has to do", () => {
     const w = await watch("leg:out");
     await s.deps.db.run("UPDATE watches SET consecutive_errors = 1, last_error = 'boom' WHERE id = ?", [w.id]);
     expect(await why()).toBe("Watch not healthy: Out. The last check failed: boom");
-    await setActive(s.deps.db, w.id, false, s.deps.now());
+    await setPaused(s.deps.db, w.id, true, s.deps.now());
     expect((await now()).work).toBe("light");
     s.advance(12); // the other flights are due every 6 hours; hotels every 12
     expect(await why()).toBe("2 watches not healthy: To the wedding, Home. Late: last checked 13 hours ago (due every 6)");
