@@ -74,6 +74,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 09:24 UTC | done | T9 | docs/drafts/activities.md, words only: an ideas shelf, days that code checks, data model, 11 rows of sources each tried from the cloud, three rough screens, six questions with suggested answers. Overpass (cut off, and a mirror overloaded), Wikimedia's live APIs (429) and Open-Meteo's forecast (daily limit) couldn't be used from the cloud; Wikivoyage's dump could, and was counted. About two pages. Subagents: none
 2026-12-28 09:24 UTC | lock | T10
 2026-12-28 09:26 UTC | done | T10 | docs/drafts/discovery.md, words only, with the same parts as T9: a long list made by code, Claude's eight with reasons, then real prices; every source tried from the cloud but Google's, since cloud runs make no live searches. Open-Meteo's five-year request hit the shared daily limit and Wikipedia's page views answered 429. About two pages. Subagents: none
+2026-12-28 09:26 UTC | lock | T11
 
 ## For the owner
 
