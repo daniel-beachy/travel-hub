@@ -14,17 +14,18 @@ export function describeTrip(r: RankedTrip): string {
  * Re-rank a trip after new prices and alert when the cheapest whole trip
  * dropped meaningfully since the last alert. The first ranking only sets the
  * baseline. If prices rise meaningfully, the baseline follows them up, so a
- * later fall alerts again.
+ * later fall alerts again, except while some searches are failing.
  */
 export async function updateTripBest(db: SqlDriver, trip: Trip, now: Date): Promise<Alert | null> {
-  const ranked = rankTrip(trip.spec, await loadRankInputs(db, trip), { limit: 1, sort: "total" });
-  const best = ranked.options[0];
+  const inputs = await loadRankInputs(db, trip);
+  const best = rankTrip(trip.spec, inputs, { limit: 1, sort: "total" }).options[0];
   if (!best) return null;
   const rule = { min_drop_cents: trip.spec.alerts?.min_drop_cents ?? DEFAULT_DROP.min_drop_cents, min_drop_pct: trip.spec.alerts?.min_drop_pct ?? DEFAULT_DROP.min_drop_pct };
   const baseline = trip.alerted_total_cents;
   let alert: Alert | null = null;
   let nextBaseline = baseline;
-  if (baseline === null) nextBaseline = best.total_cents;
+  // With searches missing, a higher total may only mean the cheap one wasn't seen: don't measure the next drop from it.
+  if (baseline === null) nextBaseline = inputs.gaps ? null : best.total_cents;
   else if (isMeaningfulDrop(baseline, best.total_cents, rule)) {
     const changed = trip.best_key !== null && trip.best_key !== best.key;
     alert = await addAlert(
@@ -40,7 +41,7 @@ export async function updateTripBest(db: SqlDriver, trip: Trip, now: Date): Prom
       now,
     );
     nextBaseline = best.total_cents;
-  } else if (isMeaningfulDrop(best.total_cents, baseline, rule)) nextBaseline = best.total_cents;
+  } else if (!inputs.gaps && isMeaningfulDrop(best.total_cents, baseline, rule)) nextBaseline = best.total_cents;
   await db.run("UPDATE trips SET best_total_cents = ?, best_key = ?, best_at = ?, alerted_total_cents = ? WHERE id = ?", [
     best.total_cents,
     best.key,

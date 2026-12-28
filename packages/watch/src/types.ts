@@ -18,6 +18,11 @@ export interface ProviderRun {
   /** Which source answered, e.g. "fli". */
   provider: string;
   quotes: Quote[];
+  /**
+   * Searches that failed though the run went on: the series each would have priced, or, for a search that lists
+   * whatever it finds, the part of the series after the listing's own key and "|". See `covers`.
+   */
+  failed?: string[];
 }
 
 /** Fetches the current prices for one watch. One provider per watch kind. */

@@ -3,6 +3,7 @@ import { type Booking, bookedParts, dateOf, listBookings } from "./bookings.ts";
 import { dateSpan, daysBetween } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
 import { hotelProfiles, ruledOut } from "./hotels.ts";
+import { watchFreshness } from "./ratings.ts";
 import { type FlightDetail, type FlightOption, parseFlightSeries, pickWithin } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
 import { gapNote, type LegSpec, legLayoverLimit, legTimes, type Meals, type StaySpec, type Trip, type TripSpec, tripOwner } from "./trips.ts";
@@ -26,7 +27,7 @@ export type RankHotel = StayOption & { booked_id?: number; booked_meals?: Meals 
 export interface RankInputs {
   /** By leg id. */
   fares: Map<string, LegFare[]>;
-  /** By stay id, then "check_in|check_out": every hotel priced in the latest check. */
+  /** By stay id, then "check_in|check_out": every hotel with a current price (see `watchFreshness`). */
   stays: Map<string, Map<string, RankHotel[]>>;
   /** Routes × dates with no current price, by leg id. */
   missing: Map<string, string[]>;
@@ -35,6 +36,10 @@ export interface RankInputs {
   booked?: { legs: Map<string, Booking>; stays: Map<string, Booking> };
   /** Hotels the owners said no to. */
   ruled_out?: Set<string>;
+  /** Prices kept from an earlier check because the latest searches for them failed, by leg or stay label, with the oldest one's age. */
+  older?: { label: string; what: "fare" | "hotel price"; count: number; hours: number }[];
+  /** Some searches for a part that's still open failed lately, so the cheapest trip may be one they missed. */
+  gaps?: boolean;
 }
 
 export interface RankedLeg {
@@ -409,6 +414,7 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
       notes.push(why ? `No lodging between the “${a.label}” and “${b.label}” flights: ${why}.` : `Nights between the “${a.label}” and “${b.label}” flights aren't priced.`);
     }
   }
+  for (const o of inputs.older ?? []) notes.push(`${o.label}: ${o.count} ${o.what}${o.count === 1 ? "" : "s"} kept from an earlier check (up to ${o.hours} hour${o.hours === 1 ? "" : "s"} before the latest one), because the search failed since.`);
   if (Object.keys(spec.bag_fees ?? {}).length === 0) notes.push("No bag fees set: totals assume every fare includes your bags.");
   return {
     options: results.slice(0, opts.limit ?? 10),
@@ -487,6 +493,12 @@ export function storedOptions(d: FlightDetail): FlightOption[] {
   return [d.best, ...(d.others ?? []), ...(d.best_nonstop ? [d.best_nonstop] : [])];
 }
 
+function noteOlder(inputs: RankInputs, label: string, what: "fare" | "hotel price", seen: string[], checked: string): void {
+  if (!seen.length) return;
+  const oldest = seen.reduce((a, b) => (a < b ? a : b));
+  inputs.older = [...(inputs.older ?? []), { label, what, count: seen.length, hours: Math.max(1, Math.round((Date.parse(checked) - Date.parse(oldest)) / 3600_000)) }];
+}
+
 /** Gather the latest prices for a trip's watches into ranking inputs. */
 export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInputs> {
   const watches = await listWatches(db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) });
@@ -516,6 +528,8 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
     if (w) {
       inputs.checked_at.flights = latest(inputs.checked_at.flights, w.last_checked_at);
       const rows = await listSeries(db, w.id);
+      const fresh = await watchFreshness(db, w);
+      if (fresh.gaps) inputs.gaps = true;
       const seen = new Set<string>();
       for (const r of rows) {
         const s = parseFlightSeries(r.series);
@@ -555,17 +569,21 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
     if (w?.last_checked_at) {
       inputs.checked_at.stays = latest(inputs.checked_at.stays, w.last_checked_at);
       const rows: SeriesRow[] = await listSeries(db, w.id);
-      // Only hotels the latest successful check returned; older rows may be sold out.
-      const lastOk = rows.reduce<string | null>((m, r) => latest(m, r.last_seen_at), null);
+      const fresh = await watchFreshness(db, w);
+      if (fresh.gaps) inputs.gaps = true;
+      const kept: string[] = [];
       for (const r of rows) {
-        if (r.last_seen_at !== lastOk) continue;
+        // Not hotels a working search no longer lists: they may be sold out.
+        if (!fresh.current(r)) continue;
         const s = parseStaySeries(r.series);
         const o = r.last_detail as StayOption | null;
         if (!s || !o || r.last_price_cents === null) continue;
         const k = `${s.check_in}|${s.check_out}`;
         if (!pairs.has(k)) pairs.set(k, []);
         pairs.get(k)!.push({ ...o, total_cents: r.last_price_cents });
+        if (fresh.older(r)) kept.push(r.last_seen_at);
       }
+      noteOlder(inputs, stay.label, "hotel price", kept, w.last_checked_at);
     }
     inputs.stays.set(stay.id, pairs);
   }

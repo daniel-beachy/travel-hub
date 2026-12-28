@@ -113,4 +113,8 @@ ALTER TABLE alerts ADD COLUMN push_skipped TEXT;
     id: "watch:0004_prices_from",
     sql: "ALTER TABLE watches ADD COLUMN prices_from TEXT;",
   },
+  {
+    id: "watch:0005_failed_searches",
+    sql: "ALTER TABLE checks ADD COLUMN failed TEXT;",
+  },
 ];

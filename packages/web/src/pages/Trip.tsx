@@ -603,6 +603,15 @@ function WhyNote({ children }: { children: ReactNode }) {
   return <div className="sticky left-3 text-[12px] break-words whitespace-normal text-muted max-sm:w-[calc(100vw-5.75rem)] sm:max-w-[46rem]">{children}</div>;
 }
 
+/** Under a price the latest check couldn't refresh: how old it is. */
+function Older({ at }: { at: string }) {
+  return (
+    <div className="text-[11px] text-faint" title="The latest search for this failed, so this is the last price seen">
+      {ago(at)}
+    </div>
+  );
+}
+
 const isDeal = (d: { verdict: string } | null | undefined) => d?.verdict === "great" || d?.verdict === "good";
 
 function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; spec?: Spec["stays"][number]; trip: string }) {
@@ -698,6 +707,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                           ) : (
                             <span className={tone}>{money(p.nightly_cents)}</span>
                           )}
+                          {p?.older_seen_at && <Older at={p.older_seen_at} />}
                         </td>
                       );
                     })}

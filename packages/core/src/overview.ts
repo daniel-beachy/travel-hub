@@ -56,6 +56,8 @@ export interface HotelRow {
       low_cents: number | null;
       series: string;
       deal: DealRating | null;
+      /** When Google last showed this price, if the latest check missed it (its search failed). */
+      older_seen_at: string | null;
     }
   >;
 }
@@ -129,7 +131,6 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
     if (watch) {
       const rated = await rateWatch(deps.db, watch, trip.spec.travelers, deps.now());
       const rows = rated.rows;
-      const lastOk = rated.last_ok ?? "";
       for (const r of rows) {
         const s = parseStaySeries(r.series);
         const o = r.last_detail as StayOption | null;
@@ -156,7 +157,7 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
           hotels.set(s.key, h);
         }
         if (o.fid && !h.links.google_maps?.includes("cid=")) h.links = { ...h.links, ...hotelLinks({ key: s.key, name: o.name, fid: o.fid, query: stay.query }), ...(profiles.get(s.key)?.links ?? {}) };
-        const current = r.last_seen_at === lastOk;
+        const current = rated.fresh.current(r);
         h.prices[s.check_in] = {
           total_cents: current ? r.last_price_cents : null,
           nightly_cents: current ? o.nightly_cents : null,
@@ -165,6 +166,7 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
           low_cents: r.low_cents,
           series: r.series,
           deal: current ? (rated.ratings.get(r.series) ?? null) : null,
+          older_seen_at: current && rated.fresh.older(r) ? r.last_seen_at : null,
         };
       }
     }

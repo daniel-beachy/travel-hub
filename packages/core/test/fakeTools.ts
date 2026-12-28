@@ -5,6 +5,8 @@ export function fakeTools(state: {
   fares: Record<string, number>;
   nightly: Record<string, number>;
   failRoutes?: Set<string>;
+  /** Hotel searches that fail, as "check_in|check_out". */
+  failPairs?: Set<string>;
   /** Google's typical range per "FROM-TO-DATE", in dollars for the party. */
   insights?: Record<string, { low: number; high: number; usual: number }>;
   /** Google's "N% less than usual" per hotel name. */
@@ -72,6 +74,7 @@ export function fakeTools(state: {
       if (tool === "stays" && args[0] === "search") {
         const ci = args[args.indexOf("--check-in") + 1]!;
         const co = args[args.indexOf("--check-out") + 1]!;
+        if (state.failPairs?.has(`${ci}|${co}`)) throw new Error("timed out");
         return {
           success: true,
           hotels: Object.entries(state.nightly).map(([name, nightly]) => ({

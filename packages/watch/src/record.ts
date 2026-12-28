@@ -22,19 +22,20 @@ export class SearchChanged extends Error {}
 export async function recordQuotes(
   db: SqlDriver,
   watch: Watch,
-  run: { provider: string; quotes: Quote[]; started_at: string },
+  run: { provider: string; quotes: Quote[]; failed?: string[]; started_at: string },
   now: Date,
 ): Promise<{ check_id: number; alerts: Alert[] }> {
   const ts = now.toISOString();
   return db.transaction(async () => {
     const current = await first<{ prices_from: string | null }>(db, "SELECT prices_from FROM watches WHERE id = ?", [watch.id]);
     if ((current?.prices_from ?? null) !== watch.prices_from) throw new SearchChanged("The search changed while it was being checked; the next check prices the new one");
-    await db.run("INSERT INTO checks (watch_id, started_at, finished_at, status, provider, series_count) VALUES (?, ?, ?, 'ok', ?, ?)", [
+    await db.run("INSERT INTO checks (watch_id, started_at, finished_at, status, provider, series_count, failed) VALUES (?, ?, ?, 'ok', ?, ?, ?)", [
       watch.id,
       run.started_at,
       ts,
       run.provider,
       run.quotes.length,
+      run.failed?.length ? JSON.stringify(run.failed) : null,
     ]);
     const check = await first<{ id: number }>(db, "SELECT last_insert_rowid() AS id");
     const checkId = check!.id;

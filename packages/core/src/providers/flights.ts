@@ -224,6 +224,7 @@ export function flightProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Pro
     const p = raw as unknown as FlightWatchParams;
     const quotes: Quote[] = [];
     const errors: string[] = [];
+    const failed: string[] = [];
     let calls = 0;
     for (const date of p.dates) {
       for (const from of p.from) {
@@ -248,6 +249,7 @@ export function flightProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Pro
               url: best?.booking_url ?? null,
             });
           } catch (err) {
+            failed.push(flightSeries(from, to, date));
             errors.push(`${from}-${to} ${date}: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
@@ -255,7 +257,7 @@ export function flightProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Pro
     }
     if (quotes.length === 0 && errors.length > 0) throw new Error(errors.slice(0, 3).join("; "));
     if (errors.length) deps.log?.(`  ${errors.length} flight searches failed: ${errors[0]}`);
-    return { provider: "fli", quotes };
+    return { provider: "fli", quotes, failed };
   };
 }
 

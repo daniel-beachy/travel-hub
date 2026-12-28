@@ -161,12 +161,16 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provi
     const shortlist = new Set(p.shortlist ?? []);
     const quotes: Quote[] = [];
     const errors: string[] = [];
+    const failed: string[] = [];
     let calls = 0;
     let gap = GAP_MS;
     let refused = 0;
     /** Run one search after the pause, noting a failure instead of throwing. */
-    const ask = async (what: string, search: () => Promise<StayOption[]>): Promise<StayOption[]> => {
-      if (refused >= GIVE_UP_AFTER) return [];
+    const ask = async (what: string, covers: string, search: () => Promise<StayOption[]>): Promise<StayOption[]> => {
+      if (refused >= GIVE_UP_AFTER) {
+        failed.push(covers);
+        return [];
+      }
       try {
         if (calls++ > 0) await deps.sleep(gap);
         const found = await search();
@@ -175,6 +179,7 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provi
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         errors.push(`${what}: ${msg}`);
+        failed.push(covers);
         if (/\b429\b/.test(msg)) {
           refused++;
           gap = Math.min(MAX_GAP_MS, gap * 2);
@@ -196,15 +201,15 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provi
           quiet: !shortlist.has(o.key),
         });
       };
-      for (const o of await ask(`${p.query} ${pair.check_in}`, () => searchStays(deps, { query: p.query, ...pair, adults: p.adults, currency: p.currency }))) push(o);
+      for (const o of await ask(`${p.query} ${pair.check_in}`, `${pair.check_in}|${pair.check_out}`, () => searchStays(deps, { query: p.query, ...pair, adults: p.adults, currency: p.currency }))) push(o);
       for (const key of shortlist) {
         if (seen.has(key)) continue;
-        for (const o of await ask(`${key} ${pair.check_in}`, async () => parseStays(await stayDetails(deps, { key, ...pair, currency: p.currency }), pair.check_in, pair.check_out, p.currency))) push(o);
+        for (const o of await ask(`${key} ${pair.check_in}`, staySeries(key, pair.check_in, pair.check_out), async () => parseStays(await stayDetails(deps, { key, ...pair, currency: p.currency }), pair.check_in, pair.check_out, p.currency))) push(o);
       }
     }
     if (quotes.length === 0 && errors.length > 0) throw new Error(errors.slice(0, 3).join("; "));
     if (errors.length) deps.log?.(`  ${errors.length} stay searches failed${refused >= GIVE_UP_AFTER ? "; Google asked to slow down, so the rest waits for the next check" : ""}: ${errors[0]}`);
-    return { provider: "stays", quotes };
+    return { provider: "stays", quotes, failed };
   };
 }
 

@@ -1,4 +1,4 @@
-import { listSeries, pricesSince, type SeriesRow, type SqlDriver, type Watch } from "@travel-hub/watch";
+import { type Freshness, listSeries, priceFreshness, pricesSince, type SeriesRow, type SqlDriver, type Watch } from "@travel-hub/watch";
 import { type DealRating, type Histories, loadHistories, rateFare, rateStay } from "./deals.ts";
 import { type FlightDetail, parseFlightSeries } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
@@ -11,9 +11,12 @@ export interface RatedWatch {
   histories: Histories;
   /** By series: its rating, for every series with a current price. */
   ratings: Map<string, DealRating>;
-  /** For stay watches, the time of the latest successful check; rows not seen then are stale (sold out or dropped from Google's 25). */
-  last_ok: string | null;
+  /** Which rows' prices still stand; the others are sold out, dropped from Google's 25, or too old. */
+  fresh: Freshness;
 }
+
+/** Which of a watch's prices still stand. A hotel search lists what's on offer; a fare has a search of its own. */
+export const watchFreshness = (db: SqlDriver, watch: Watch): Promise<Freshness> => priceFreshness(db, watch, { listings: watch.kind === "stay" });
 
 /**
  * Rate every current price of one watch: fares against Google's typical range,
@@ -24,6 +27,7 @@ export async function rateWatch(db: SqlDriver, watch: Watch, travelers: number, 
   const rows = await listSeries(db, watch.id);
   const histories = await loadHistories(db, watch.id, pricesSince(watch, new Date(now.getTime() - HISTORY_DAYS * 86400_000).toISOString()));
   const ratings = new Map<string, DealRating>();
+  const fresh = await watchFreshness(db, watch);
   if (watch.kind === "flight") {
     const fares = rows.flatMap((r) => {
       const s = parseFlightSeries(r.series);
@@ -33,15 +37,14 @@ export async function rateWatch(db: SqlDriver, watch: Watch, travelers: number, 
       if (f.price_cents === null) continue;
       ratings.set(f.series, rateFare({ ...f, price_cents: f.price_cents, insights: f.detail?.insights ?? null }, fares, histories, travelers));
     }
-    return { rows, histories, ratings, last_ok: watch.last_checked_at };
+    return { rows, histories, ratings, fresh };
   }
   if (watch.kind === "stay") {
-    const lastOk = rows.reduce<string | null>((m, r) => (!m || r.last_seen_at > m ? r.last_seen_at : m), null);
     const byHotel = new Map<string, { series: string; check_in: string; nights: number; nightly_cents: number | null; o: StayOption }[]>();
     for (const r of rows) {
       const s = parseStaySeries(r.series);
       const o = r.last_detail as StayOption | null;
-      if (!s || !o || r.last_seen_at !== lastOk) continue;
+      if (!s || !o || !fresh.current(r)) continue;
       if (!byHotel.has(s.key)) byHotel.set(s.key, []);
       byHotel.get(s.key)!.push({ series: r.series, check_in: s.check_in, nights: o.nights, nightly_cents: r.last_price_cents === null ? null : (o.nightly_cents ?? Math.round(r.last_price_cents / Math.max(1, o.nights))), o });
     }
@@ -50,7 +53,7 @@ export async function rateWatch(db: SqlDriver, watch: Watch, travelers: number, 
         if (x.nightly_cents === null) continue;
         ratings.set(x.series, rateStay({ series: x.series, nightly_cents: x.nightly_cents, nights: x.nights, check_in: x.check_in, currency: x.o.currency, deal_pct: x.o.deal_pct }, list, histories));
       }
-    return { rows, histories, ratings, last_ok: lastOk };
+    return { rows, histories, ratings, fresh };
   }
-  return { rows, histories, ratings, last_ok: watch.last_checked_at };
+  return { rows, histories, ratings, fresh };
 }
