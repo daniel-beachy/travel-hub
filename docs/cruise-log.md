@@ -53,6 +53,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 06:19 UTC | lock | B17
 2026-12-28 06:19 UTC | done | B17 | agency_context for a trip includes findings, questions, answers and notes that are about no trip, marked general, and last_run_by_role looks at every finished run instead of the last 10. Both tests failed on the old code. Nothing on screen. Subagents: none
 2026-12-28 06:19 UTC | lock | B18
+2026-12-28 06:20 UTC | done | B18 | Any name without a slash, backslash, control character or leading dot opens, in the trip's folder or one folder down; everything else is refused before it reaches the disk. Presentation folders follow the same rule. The test runs against real files and failed on the old code. Nothing changed on screen. Subagents: none
+2026-12-28 06:20 UTC | lock | B19
 
 ## For the owner
 
