@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
-import type { Alert } from "../api.ts";
+import { type Alert, DEMO } from "../api.ts";
+import { DemoNote } from "../demo/DemoNote.tsx";
 import { useGet } from "../lib/hooks.ts";
 import { BellIcon, DeskIcon, EyeIcon, GearIcon, HealthIcon, MoonIcon, SunIcon, TripIcon } from "./icons.tsx";
 
@@ -72,7 +73,10 @@ export function Shell({ children }: { children: ReactNode }) {
         </button>
       </header>
 
-      <main className="shell-main mx-auto max-w-[1120px] px-4 pt-5 pb-24 md:px-8 md:pt-8 md:pb-12">{children}</main>
+      <main className="shell-main mx-auto max-w-[1120px] px-4 pt-5 pb-24 md:px-8 md:pt-8 md:pb-12">
+        {DEMO && <DemoNote />}
+        {children}
+      </main>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
         {NAV.filter((n) => n.phone).map(({ to, label, icon: Icon }) => (

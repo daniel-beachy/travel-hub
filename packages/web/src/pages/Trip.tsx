@@ -559,7 +559,7 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
                       const best = f.price_cents === min;
                       return (
                         <td key={r} className="py-1.5 pr-3 text-right">
-                          <a href={f.url ?? undefined} target="_blank" rel="noreferrer" className="group block max-sm:min-h-11" title="Open in Google Flights">
+                          <a href={f.url ?? undefined} target="_blank" rel="noreferrer" className={`block max-sm:min-h-11 ${f.url ? "group" : ""}`} title={f.url ? "Open in Google Flights" : undefined}>
                             <span className={`num group-hover:underline ${best ? "rounded bg-good-wash px-1.5 py-0.5 font-semibold text-good" : ""}`}>{money(f.price_cents)}</span>
                             <div className="text-[11px] whitespace-nowrap text-muted">
                               {f.best ? `${f.best.airlines.join("/")} · ${stopsLabel(f.best.stops).toLowerCase()}` : ""}

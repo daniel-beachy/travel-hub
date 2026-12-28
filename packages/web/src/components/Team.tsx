@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
-import { type AgentRun, api, type Finding, type Question, type TeamNote } from "../api.ts";
+import { type AgentRun, api, DEMO, type Finding, type Question, type TeamNote } from "../api.ts";
 import { nowMs } from "../lib/clock.ts";
 import { ago, day, money } from "../lib/format.ts";
 import { useGet, useSend } from "../lib/hooks.ts";
@@ -226,7 +226,7 @@ export function TellTeam({ trip, notes }: { trip?: string; notes: TeamNote[] }) 
           <button type="submit" className="btn btn-primary" disabled={!text.trim() || send.isPending}>
             Tell the team
           </button>
-          <span className="text-[12px] text-muted">The next run reads it and replies here.</span>
+          <span className="text-[12px] text-muted">{DEMO ? "In the real hub the next run reads it and replies here." : "The next run reads it and replies here."}</span>
         </div>
       </form>
       {notes.length > 0 && (

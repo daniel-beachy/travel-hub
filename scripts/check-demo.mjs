@@ -1,6 +1,8 @@
 /**
- * Opens every page of the built demo in Chromium and fails on a console error, a failed load or a request
- * to anywhere but the demo's own files. Also checks that the normal build has no demo code.
+ * Opens every page of the built demo in Chromium, presses every button on it at desktop and phone width, tries
+ * every choice in every menu, and walks through what a visitor can change. Fails on a console error, an error
+ * on the page, a page wider than its window, a link that leads nowhere or outside, or a request to anywhere but
+ * the demo's own files. Also checks that the normal build has no demo code. Takes under a minute.
  *
  *   npm run build && npm run build:demo && npm run check:demo
  *
@@ -19,7 +21,7 @@ const base = "/travel-hub";
 const problems = [];
 
 // ---- the normal bundle ----
-const DEMO_MARKS = ["sql-wasm", "demo.sqlite", "demo-notebook", "demo.invalid", "off in the demo"];
+const DEMO_MARKS = ["sql-wasm", "demo.sqlite", "demo-notebook", "demo.invalid", "off in the demo", "None of it runs in this demo", "Changes last until you reload"];
 const files = (dir) => readdirSync(dir, { recursive: true }).map((f) => join(dir, f)).filter((f) => statSync(f).isFile());
 const demoText = files(site).map((f) => readFileSync(f, "latin1")).join("\n");
 for (const mark of DEMO_MARKS) if (!demoText.includes(mark)) problems.push(`"${mark}" isn't in the demo build either, so looking for it in the normal one proves nothing`);
@@ -74,23 +76,158 @@ for (const t of trips) routes.push(`/trips/${t.slug}`, ...["bookings", "plan", "
 for (const w of watches) routes.push(`/watches/${w.id}`);
 await page.context().close();
 
-const visit = async (route) => {
+/** Outside pages the demo may link to. */
+const OUTSIDE = new Set(["https://github.com/daniel-beachy/travel-hub", "https://daniel-beachy.github.io/"]);
+const linked = new Set();
+let pressed = 0;
+let chosen = 0;
+
+/** The next button not pressed yet on this page, or null. Tabs are left to their own routes. */
+const nextButton = (p) =>
+  p.evaluateHandle(() => {
+    window.__seen ??= new Set();
+    for (const b of document.querySelectorAll("button:not([role=tab]):not(:disabled)")) {
+      if (!b.checkVisibility()) continue;
+      const near = (b.closest("li, tr, form, section") ?? b.parentElement).innerText.slice(0, 80);
+      const name = `${b.innerText}|${b.getAttribute("aria-label") ?? ""}|${near}`;
+      if (window.__seen.has(name)) continue;
+      window.__seen.add(name);
+      // A wide table scrolls under its first column; bring the button out from behind it, as a visitor would.
+      b.scrollIntoView({ block: "center", inline: "end" });
+      return b;
+    }
+    return null;
+  });
+
+const lookFor = async (p, what) => {
+  const text = (await p.textContent("main")) ?? "";
+  if (/Something went wrong|doesn't exist|Request failed/.test(text)) problems.push(`${what}: shows an error`);
+  if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) problems.push(`${what}: wider than the window`);
+};
+
+const visit = async ([route, width]) => {
+  const p = await newPage({ viewport: { width, height: 900 } });
+  const here = `${route} at ${width} px`;
+  try {
+    await p.goto(`${origin}${base}${route}`);
+    await settle(p);
+    if (route !== "/no-such-page") await lookFor(p, here);
+    for (const href of await p.locator("a[href]").evaluateAll((all) => all.map((a) => a.href))) linked.add(href);
+    for (const menu of await p.locator("main select:visible").all()) {
+      const values = await menu.locator("option").evaluateAll((all) => all.map((o) => o.value));
+      for (const v of [...values.slice(1), values[0]]) {
+        await menu.selectOption(v);
+        await p.waitForTimeout(40);
+        await lookFor(p, `${here}, choosing "${v}"`);
+        chosen++;
+      }
+    }
+    for (let n = 0; n < 400; n++) {
+      const button = (await nextButton(p)).asElement();
+      if (!button) break;
+      const name = (await button.innerText()).replace(/\s+/g, " ").trim() || (await button.getAttribute("aria-label"));
+      await button.click({ timeout: 5000 }).catch((err) => {
+        throw new Error(`can't press "${name}": ${/<.*intercepts.*/.exec(err.message)?.[0] ?? err.message.split("\n")[0]}`);
+      });
+      await p.waitForTimeout(25);
+      pressed++;
+      if (route !== "/no-such-page") await lookFor(p, `${here}, after "${name}"`);
+    }
+  } catch (err) {
+    problems.push(`${here}: ${err.message.split("\n")[0]}`);
+  }
+  await p.context().close();
+};
+const queue = routes.flatMap((r) => [[r, 1440], [r, 375]]);
+await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await visit(queue.shift()); }));
+
+// ---- where the links lead ----
+for (const href of linked) {
+  if (OUTSIDE.has(href) || href === `${origin}${base}`) continue;
+  const path = href.startsWith(`${origin}${base}/`) ? href.slice(origin.length + base.length) : null;
+  if (path === null && !href.startsWith(`${origin}/api/`)) problems.push(`links outside the demo: ${href}`);
+  else if (path !== null && !routes.includes(path.replace(/#.*$/, ""))) problems.push(`links to a page this script didn't open: ${path}`);
+}
+
+// ---- what a visitor can change ----
+const walk = async (name, route, steps) => {
   const p = await newPage();
   try {
     await p.goto(`${origin}${base}${route}`);
     await settle(p);
-    if (route !== "/no-such-page" && /Something went wrong|doesn't exist/.test((await p.textContent("main")) ?? "")) problems.push(`${route}: shows an error`);
+    await steps(p);
   } catch (err) {
-    problems.push(`${route}: ${err.message.split("\n")[0]}`);
+    problems.push(`${name}: ${err.message.split("\n").slice(0, 3).join(" ")}`);
   }
   await p.context().close();
 };
-const queue = [...routes];
-await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await visit(queue.shift()); }));
+const sees = (p, text) => p.locator("main").getByText(text).first().waitFor({ timeout: 5000 });
+await Promise.all([
+  walk("answer a question", "/", async (p) => {
+    const card = p.locator("li", { hasText: "Fly home on May 22 or May 24?" }).last();
+    await card.getByRole("textbox").fill("May 24, please");
+    await card.getByRole("button", { name: "Answer" }).click();
+    await card.waitFor({ state: "detached", timeout: 5000 });
+    await sees(p, "3 items");
+  }),
+  walk("leave a note", "/trips/athens-and-crete?tab=team", async (p) => {
+    await p.getByLabel("Note for the team").fill("We both like early swims");
+    await p.getByRole("button", { name: "Tell the team" }).click();
+    await sees(p, "We both like early swims");
+  }),
+  walk("finish a finding", "/trips/northern-lights?tab=team", async (p) => {
+    await p.locator("li", { hasText: "You land in Oslo" }).last().getByRole("button", { name: "Done", exact: true }).click();
+    await sees(p, "2 open");
+  }),
+  walk("say no to a hotel", "/trips/athens-and-crete", async (p) => {
+    const row = p.locator("tr", { hasText: "The Lemon Astronomer" }).first();
+    await row.getByRole("button", { name: /^Details/ }).click();
+    await p.locator("tr[id^=hotel-]").getByRole("button", { name: "No", exact: true }).first().click();
+    await row.getByText("Ruled out").waitFor({ timeout: 5000 });
+  }),
+  walk("set a target and pause a watch", `/watches/${watches.find((w) => w.active).id}`, async (p) => {
+    await p.getByLabel("Target price in dollars").fill("900");
+    await p.getByRole("button", { name: "Save target" }).click();
+    await p.getByRole("button", { name: "Pause this watch" }).click();
+    await p.getByRole("button", { name: "Resume this watch" }).waitFor({ timeout: 5000 });
+    if ((await p.getByLabel("Target price in dollars").inputValue()) !== "900") throw new Error("the target wasn't kept");
+  }),
+  walk("change who's traveling", "/setup", async (p) => {
+    await p.getByLabel("Who's traveling").fill("Maya, Theo, Juno");
+    await p.getByRole("button", { name: "Save" }).click();
+    await sees(p, "Saved.");
+    await p.locator("nav a:visible", { hasText: "Desk" }).first().click();
+    await p.getByLabel("Who's answering").first().locator("option", { hasText: "Juno" }).waitFor({ state: "attached", timeout: 5000 });
+  }),
+  walk("dismiss an alert", "/alerts", async (p) => {
+    await p.getByRole("button", { name: "Dismiss" }).first().waitFor({ timeout: 5000 });
+    const before = await p.getByRole("button", { name: "Dismiss" }).count();
+    await p.getByRole("button", { name: "Dismiss" }).first().click();
+    await p.waitForFunction((n) => [...document.querySelectorAll("main button")].filter((b) => b.innerText === "Dismiss" && b.checkVisibility()).length < n, before, { timeout: 5000 });
+  }),
+  walk("open the guide", "/trips/northern-lights?tab=bookings", async (p) => {
+    const [tab] = await Promise.all([p.waitForEvent("popup"), p.getByRole("link", { name: "Open the guide" }).click()]);
+    await tab.getByText("Hotel Polar Teacup").first().waitFor({ timeout: 5000 });
+  }),
+  walk("start over with a reload", "/", async (p) => {
+    await p.getByRole("button", { name: "Skip" }).first().click();
+    await sees(p, "3 items");
+    await p.reload();
+    await sees(p, "4 items");
+  }),
+  walk("keep the theme", "/", async (p) => {
+    const theme = () => p.evaluate(() => document.documentElement.dataset.theme);
+    const was = await theme();
+    await p.getByRole("button", { name: /^(Dark|Light) mode$/ }).click();
+    await p.reload();
+    await settle(p);
+    if ((await theme()) === was) throw new Error("the choice was lost");
+  }),
+]);
 
 await browser.close();
 server.close();
-console.log(`${routes.length} pages opened`);
+console.log(`${routes.length} pages opened at two widths, ${pressed} buttons pressed, ${chosen} menu choices tried`);
 if (problems.length) {
   console.error([...new Set(problems)].map((p) => `- ${p}`).join("\n"));
   process.exit(1);

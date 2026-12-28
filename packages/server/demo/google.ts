@@ -100,7 +100,6 @@ export function madeUpGoogle(w: MadeUpWorld, now: () => Date): ToolRunner {
           currency: "USD",
           stops: segs.length - 1,
           duration: Math.round((utc(segs.at(-1)!.arr, to) - utc(segs[0]!.dep, from)) / 60_000),
-          booking_url: `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${from} to ${to} on ${date} one way`)}`,
           legs: segs.map((s, n) => ({
             departure_airport: { code: s.a },
             arrival_airport: { code: s.b },
