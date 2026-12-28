@@ -51,6 +51,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 06:18 UTC | lock | B15
 2026-12-28 06:19 UTC | done | B15 | A guide already in the synced folder is refreshed for any trip that isn't done, archived or over, so cancelling the only booking takes it off the phone. The test failed on the old code; a trip that never had a booking still gets no file, and a finished one is left alone. Nothing on screen. Subagents: none
 2026-12-28 06:19 UTC | lock | B17
+2026-12-28 06:19 UTC | done | B17 | agency_context for a trip includes findings, questions, answers and notes that are about no trip, marked general, and last_run_by_role looks at every finished run instead of the last 10. Both tests failed on the old code. Nothing on screen. Subagents: none
+2026-12-28 06:19 UTC | lock | B18
 
 ## For the owner
 
