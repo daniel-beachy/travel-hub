@@ -755,7 +755,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
               {stay.booking && (
                 <span className="mb-1 block text-ink">
                   Booked: {stay.booking.title}, {dayShort(stay.booking.starts)}–{dayShort(stay.booking.ends ?? stay.booking.starts)}
-                  {stay.booking.price_cents !== null ? ` for ${money(stay.booking.price_cents)}` : ""}.{" "}
+                  {stay.booking.price_cents !== null ? ` for ${money(stay.booking.price_cents, stay.booking.currency)}` : ""}.{" "}
                   {stay.booking.refundable_until && stay.booking.refundable_until >= new Date().toISOString().slice(0, 10)
                     ? `Until free cancellation ends ${dayShort(stay.booking.refundable_until)}, only a hotel that beats it on the same dates and meal plan sends an alert; the rest are tracked here.`
                     : "Prices are tracked here; no alerts."}

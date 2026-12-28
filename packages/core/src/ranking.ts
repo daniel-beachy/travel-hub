@@ -1,5 +1,5 @@
-import { listSeries, listWatches, type SeriesRow, type SqlDriver, type Watch } from "@travel-hub/watch";
-import { type Booking, bookedParts, dateOf, listBookings } from "./bookings.ts";
+import { formatMoney, listSeries, listWatches, type SeriesRow, type SqlDriver, type Watch } from "@travel-hub/watch";
+import { type Booking, bookedParts, dateOf, listBookings, needsTripPrice, paidCents } from "./bookings.ts";
 import { dateSpan, daysBetween } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
 import { hotelProfiles, ruledOut } from "./hotels.ts";
@@ -379,7 +379,7 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
   if ((opts.sort ?? "per_night") === "per_night") results.sort((a, b) => a.per_night_cents - b.per_night_cents || a.total_cents - b.total_cents);
   for (const leg of legs) {
     const b = inputs.booked?.legs.get(leg.id);
-    if (b) notes.push(`${leg.label}: booked (${b.title}), priced at what you paid${b.price_cents === null ? " (no price recorded: counted as $0)" : ""}.`);
+    if (b) notes.push(`${leg.label}: booked (${b.title}), priced at what you paid${unpaidNote(spec, b)}.`);
     else {
       const limits = [
         ...Object.entries(leg.depart_after ?? {}).map(([ap, t]) => `leaving ${ap} at ${t} or later`),
@@ -391,7 +391,7 @@ export function rankTrip(spec: TripSpec, inputs: RankInputs, opts: RankOptions =
   for (const stay of spec.stays) {
     const b = inputs.booked?.stays.get(stay.id);
     if (b) {
-      notes.push(`${stay.label}: booked at ${b.title}, ${dateSpan(dateOf(b.starts), dateOf(b.ends!))}, priced at what you paid, taxes included${b.price_cents === null ? " (no price recorded: counted as $0)" : ""}.`);
+      notes.push(`${stay.label}: booked at ${b.title}, ${dateSpan(dateOf(b.starts), dateOf(b.ends!))}, priced at what you paid, taxes included${unpaidNote(spec, b)}.`);
       continue;
     }
     if (stay.refundable) {
@@ -519,7 +519,7 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
     const w = byOwner.get(`${tripOwner(trip.id)}leg:${leg.id}`);
     const b = booked.legs.get(leg.id);
     if (b) {
-      inputs.fares.set(leg.id, [bookedFare(b)]);
+      inputs.fares.set(leg.id, [bookedFare(b, trip.spec)]);
       if (w) inputs.checked_at.flights = latest(inputs.checked_at.flights, w.last_checked_at);
       continue;
     }
@@ -564,7 +564,7 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
     const w = byOwner.get(`${tripOwner(trip.id)}stay:${stay.id}`);
     const b = booked.stays.get(stay.id);
     if (b) {
-      const h = bookedHotel(b);
+      const h = bookedHotel(b, trip.spec);
       inputs.stays.set(stay.id, new Map([[`${h.check_in}|${h.check_out}`, [h]]]));
       if (w) inputs.checked_at.stays = latest(inputs.checked_at.stays, w.last_checked_at);
       continue;
@@ -594,8 +594,14 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
   return inputs;
 }
 
-/** A booked flight as a fare: what was paid, at its booked times. */
-export function bookedFare(b: Booking): LegFare {
+/** Why a booked part counts as nothing in the total, if it does. */
+function unpaidNote(spec: TripSpec, b: Booking): string {
+  if (needsTripPrice(spec, b)) return ` (paid ${formatMoney(b.price_cents!, b.currency)}; what that came to in ${spec.currency} isn't recorded, so it's counted as 0)`;
+  return b.price_cents === null ? " (no price recorded: counted as 0)" : "";
+}
+
+/** A booked flight as a fare: what was paid in the trip's currency, at its booked times. */
+export function bookedFare(b: Booking, spec: Pick<TripSpec, "currency">): LegFare {
   const flights = (b.flight_numbers ?? "").split(/[\s,/+]+/).filter(Boolean).length;
   return {
     series: `booked:${b.id}`,
@@ -603,8 +609,8 @@ export function bookedFare(b: Booking): LegFare {
     to: b.to!,
     date: dateOf(b.starts),
     option: {
-      price_cents: b.price_cents ?? 0,
-      currency: b.currency,
+      price_cents: paidCents(spec, b) ?? 0,
+      currency: spec.currency,
       stops: Math.max(0, flights - 1),
       duration_minutes: 0,
       airlines: b.airline ? [b.airline] : [],
@@ -619,19 +625,19 @@ export function bookedFare(b: Booking): LegFare {
   };
 }
 
-/** A booked stay as a hotel price: what was paid, taxes included. */
-export function bookedHotel(b: Booking): RankHotel {
+/** A booked stay as a hotel price: what was paid in the trip's currency, taxes included. */
+export function bookedHotel(b: Booking, spec: Pick<TripSpec, "currency">): RankHotel {
   const check_in = dateOf(b.starts);
   const check_out = dateOf(b.ends!);
   const nights = Math.max(1, daysBetween(check_in, check_out));
-  const total = b.price_cents ?? 0;
+  const total = paidCents(spec, b) ?? 0;
   return {
     key: b.hotel_key ?? `booking:${b.id}`,
     name: b.title,
     nightly_cents: Math.round(total / nights),
     total_cents: total,
     nights,
-    currency: b.currency,
+    currency: spec.currency,
     stars: null,
     rating: null,
     reviews: null,

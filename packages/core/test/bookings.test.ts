@@ -62,6 +62,8 @@ const booking = (b: Partial<Booking>): Booking => ({
   notes: null,
   price_cents: null,
   currency: "USD",
+  trip_price_cents: null,
+  trip_currency: null,
   refundable_until: null,
   leg_id: null,
   from: null,
@@ -202,6 +204,53 @@ describe("bookings in the hub", () => {
     state.nightly["Nice Resort"] = 90;
     advance(13);
     expect((await checkAndNotify(deps)).booking_alerts).toHaveLength(0);
+  });
+});
+
+describe("a booking paid in another currency", () => {
+  const stay = { trip: "test-trip", kind: "stay", title: "Nice Resort", starts: "2030-03-03", ends: "2030-03-10", stay_id: "beach", hotel_key: "key-Nice Resort", meals: "all_inclusive", price_cents: 2_000_000, currency: "sek", refundable_until: "2030-02-20" };
+  const best = async (deps: Deps, trip: Trip) => rankTrip(trip.spec, await loadRankInputs(deps.db, trip), { limit: 1, sort: "total" });
+
+  it("is never added up or compared as the trip's own currency", async () => {
+    const { deps, tool, trip, pushes, advance } = await setup();
+    await checkAndNotify(deps);
+    const saved = (await tool("save_booking", stay)) as { booking: Booking; checks: { level: string; text: string }[] };
+    expect(saved.booking).toMatchObject({ currency: "SEK", price_cents: 2_000_000, trip_price_cents: null });
+    expect(saved.checks).toContainEqual({ level: "todo", text: "Nice Resort was paid in SEK (SEK 20,000): record what it came to in USD so it counts in the trip's total.", booking_ids: [1] });
+    const plan = (await tool("trip_plan", { trip: "test-trip" })) as { paid_cents: number; uncounted: number };
+    expect(plan).toMatchObject({ paid_cents: 0, uncounted: 1 });
+    const r = await best(deps, trip);
+    expect(r.options[0]!.breakdown.stays).toBe(0);
+    expect(r.notes.join(" ")).toContain("paid SEK 20,000; what that came to in USD isn't recorded, so it's counted as 0");
+    advance(13);
+    const run = await checkAndNotify(deps);
+    expect(run.outcomes).toHaveLength(4);
+    expect(run.booking_alerts).toEqual([]);
+    expect(pushes).toEqual([]);
+  });
+
+  it("counts at what it came to in the trip's currency", async () => {
+    const { deps, tool, trip, advance } = await setup();
+    await checkAndNotify(deps);
+    await tool("save_booking", { ...stay, trip_price_cents: 190_000 });
+    const r = await best(deps, trip);
+    expect(r.options[0]!.breakdown.stays).toBe(190_000);
+    expect(r.options[0]!.stays[0]!.hotel.currency).toBe("USD");
+    expect(await tool("trip_plan", { trip: "test-trip" })).toMatchObject({ paid_cents: 190_000, uncounted: 0 });
+    // Nice Resort is $1,050 now against $1,900 paid.
+    advance(13);
+    const run = await checkAndNotify(deps);
+    expect(run.booking_alerts[0]!.message).toMatch(/^About \$1,050 with taxes vs \$1,900 paid for Nice Resort: saves about \$850\./);
+    // A corrected price makes the old conversion wrong, so it goes.
+    const changed = (await tool("save_booking", { trip: "test-trip", id: 1, price_cents: 2_100_000 })) as { booking: Booking };
+    expect(changed.booking).toMatchObject({ trip_price_cents: null, trip_currency: null });
+    await expect(tool("save_booking", { trip: "test-trip", id: 1, trip_price_cents: 1.5 })).rejects.toThrow(/whole cents in USD/);
+  });
+
+  it("changes nothing for a leg that's free on another leg's ticket", async () => {
+    const { tool } = await setup();
+    const saved = (await tool("save_booking", { trip: "test-trip", kind: "flight", title: "XA 1", starts: "2030-03-13", leg_id: "home", from: "WED", to: "HMA", price_cents: 0, currency: "EUR" })) as { checks: { text: string }[] };
+    expect(saved.checks.some((c) => c.text.includes("was paid in"))).toBe(false);
   });
 });
 

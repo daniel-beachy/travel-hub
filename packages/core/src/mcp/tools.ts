@@ -13,7 +13,7 @@ import {
   setTarget,
 } from "@travel-hub/watch";
 import { answerQuestion, askQuestion, FINDING_KINDS, FINDING_STATUSES, finishRun, getPeople, handleNote, PRIORITIES, ROLES, RUN_STATUSES, saveFinding, setPeople, setPick, startRun, updateFinding } from "../agency.ts";
-import { BOOKING_KINDS, type BookingInput, listBookings, saveBooking, tripPlan } from "../bookings.ts";
+import { BOOKING_KINDS, type BookingInput, listBookings, paidCents, saveBooking, tripPlan } from "../bookings.ts";
 import { changesSince } from "../changes.ts";
 import { type CheckRun, checkAndNotify } from "../check.ts";
 import { isDate, shortDate } from "../dates.ts";
@@ -542,7 +542,7 @@ export const TOOLS: Tool[] = [
             watch_id: s.watch?.id ?? null,
             last_checked_at: s.watch?.last_checked_at ?? null,
             hotels_seen: s.hotels.length,
-            booked: s.booking ? { id: s.booking.id, hotel: s.booking.title, hotel_key: s.booking.hotel_key, check_in: s.booking.starts, check_out: s.booking.ends, paid_cents: s.booking.price_cents, meals: s.booking.meals, refundable_until: s.booking.refundable_until } : null,
+            booked: s.booking ? { id: s.booking.id, hotel: s.booking.title, hotel_key: s.booking.hotel_key, check_in: s.booking.starts, check_out: s.booking.ends, paid_cents: paidCents(t.spec, s.booking), price_cents: s.booking.price_cents, currency: s.booking.currency, meals: s.booking.meals, refundable_until: s.booking.refundable_until } : null,
             refundable: spec?.refundable ?? false,
             shortlisted: s.hotels
               .filter((h) => h.shortlisted)
@@ -581,7 +581,7 @@ export const TOOLS: Tool[] = [
         }),
         alerts: o.alerts.slice(0, 10).map((a) => ({ id: a.id, kind: a.kind, title: a.title, message: a.message, created_at: a.created_at })),
         plan: {
-          bookings: o.plan.bookings.map((b) => ({ id: b.id, kind: b.kind, title: b.title, starts: b.starts, ends: b.ends, price_cents: b.price_cents, refundable_until: b.refundable_until, leg_id: b.leg_id, stay_id: b.stay_id })),
+          bookings: o.plan.bookings.map((b) => ({ id: b.id, kind: b.kind, title: b.title, starts: b.starts, ends: b.ends, price_cents: b.price_cents, currency: b.currency, trip_price_cents: b.trip_price_cents ?? undefined, refundable_until: b.refundable_until, leg_id: b.leg_id, stay_id: b.stay_id })),
           checks: o.plan.checks,
           deadlines: o.plan.deadlines,
         },
@@ -768,7 +768,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
       "Record something the owners booked for a trip, or change one (pass id). Record each booking when its confirmation comes in, from the email; the trip's bookings.md keeps the long form. " +
       "Booked parts are then fixed in trip_overview's ranking at what was paid, and trip_plan checks everything fits. " +
       "Fields: kind (flight, stay, car, transfer, activity, other), title (e.g. 'Hotel Las Palmas' or 'Alaska 1234 SEA → LAX'), starts and ends in local time at that place (YYYY-MM-DD or YYYY-MM-DDTHH:MM: departure and arrival, check-in and check-out), " +
-      "price_cents (everything paid for the whole party, taxes and fees due at the hotel included), currency, refundable_until (last day of free cancellation; null if non-refundable), provider, confirmation, link, contact, notes. " +
+      "price_cents (everything paid for the whole party, taxes and fees due at the hotel included), currency, trip_price_cents (only when currency isn't the trip's: what it came to in the trip's currency, e.g. from the card statement; without it the booking isn't counted in totals and raises no beats_booking; changing price_cents or currency clears it), refundable_until (last day of free cancellation; null if non-refundable), provider, confirmation, link, contact, notes. " +
       "A flight: leg_id (the spec leg), from, to, airline (2-letter code), flight_numbers ('AS 1234, AS 567'); a ticket covering several legs is one booking per leg with the price on the first and 0 on the rest. " +
       "A stay: stay_id (the spec stay), hotel_key (from trip_overview), meals, room; beat { meals?: plans that count as like for like (default the booked plan), min_saving_cents?: margin to beat (default $50) }. " +
       "While a booked stay can be cancelled for free, its watch keeps recording every hotel but pushes only beats_booking alerts: hotels on the same dates and a like-for-like meal plan that would cost less than what was paid. " +
@@ -785,6 +785,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
         ends: { type: ["string", "null"] },
         price_cents: { type: ["integer", "null"] },
         currency: { type: "string" },
+        trip_price_cents: { type: ["integer", "null"], description: "What it came to in the trip's currency, when paid in another" },
         refundable_until: { type: ["string", "null"], description: "Last day of free cancellation, YYYY-MM-DD" },
         provider: { type: ["string", "null"] },
         confirmation: { type: ["string", "null"] },
@@ -807,7 +808,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
     readOnly: false,
     async run({ deps }, args) {
       const trip = await getTrip(deps.db, str(args, "trip", true));
-      const fields = ["kind", "status", "title", "starts", "ends", "price_cents", "currency", "refundable_until", "provider", "confirmation", "link", "contact", "notes", "leg_id", "from", "to", "airline", "flight_numbers", "stay_id", "hotel_key", "meals", "room", "beat"] as const;
+      const fields = ["kind", "status", "title", "starts", "ends", "price_cents", "currency", "trip_price_cents", "refundable_until", "provider", "confirmation", "link", "contact", "notes", "leg_id", "from", "to", "airline", "flight_numbers", "stay_id", "hotel_key", "meals", "room", "beat"] as const;
       const input: BookingInput & { id?: number } = {};
       for (const f of fields) if (args[f] !== undefined) (input as Record<string, unknown>)[f] = args[f];
       if (args.id !== undefined) input.id = int(args, "id", 0, 1, 1e9);

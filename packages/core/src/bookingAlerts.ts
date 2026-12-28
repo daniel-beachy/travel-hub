@@ -1,5 +1,5 @@
 import { type Alert, addAlert, alertsSince, formatMoney, listSeries, type SqlDriver, skipPush, type Watch } from "@travel-hub/watch";
-import { type Booking, bookedParts, DEFAULT_BEAT_CENTS, dateOf, listBookings } from "./bookings.ts";
+import { type Booking, bookedParts, DEFAULT_BEAT_CENTS, dateOf, listBookings, paidCents } from "./bookings.ts";
 import { dateSpan, daysBetween, shortDate } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
 import { hotelProfiles, ruledOut } from "./hotels.ts";
@@ -40,7 +40,9 @@ export function beatMeals(b: Booking): Meals[] | null {
 export async function beatsFor(db: SqlDriver, trip: Trip, watch: Watch, booking: Booking, now: Date): Promise<Beat[]> {
   const stayId = /\/stay:([^/]+)$/.exec(watch.owner_ref ?? "")?.[1];
   const stay = trip.spec.stays.find((s) => s.id === stayId);
-  if (!stay || !booking.ends || booking.price_cents === null || !booking.refundable_until) return [];
+  // What was paid in another currency can't be compared until it's recorded in the trip's.
+  const paid = paidCents(trip.spec, booking);
+  if (!stay || !booking.ends || paid === null || !booking.refundable_until) return [];
   if (booking.refundable_until < now.toISOString().slice(0, 10)) return [];
   const ci = dateOf(booking.starts);
   const co = dateOf(booking.ends);
@@ -62,7 +64,7 @@ export async function beatsFor(db: SqlDriver, trip: Trip, watch: Watch, booking:
     const pct = stay.hotels?.[s.key]?.refundable_pct;
     const premium = pct === undefined ? 0 : Math.round((r.last_price_cents * pct) / 100);
     const est = r.last_price_cents + c.taxes + premium;
-    const saving = booking.price_cents - est;
+    const saving = paid - est;
     if (saving < margin) continue;
     beats.push({ key: s.key, name: o.name, series: r.series, est_cents: est, saving_cents: saving, meals: m, refundable: pct === undefined ? "unknown" : "known", same_hotel: s.key === booking.hotel_key, url: r.last_url });
   }
@@ -87,13 +89,14 @@ export async function bookingAlerts(db: SqlDriver, trip: Trip, watch: Watch, wat
   const since = new Date(now.getTime() - 60 * 86400_000).toISOString();
   const earlier = (await alertsSince(db, since, { namespace: NAMESPACE })).filter((a) => a.kind === "beats_booking" && a.watch_id === watch.id);
   const raised: Alert[] = [];
-  const cur = booking.currency;
+  const cur = trip.spec.currency;
+  const paid = paidCents(trip.spec, booking)!;
   const left = daysBetween(now.toISOString().slice(0, 10), booking.refundable_until!);
   for (const b of beats) {
     if (raised.length >= BEATS_PER_CHECK) break;
     const prev = earlier.filter((a) => {
       const d = a.data as { booking_id?: number; hotel_key?: string; paid_cents?: number } | null;
-      return d?.booking_id === booking.id && d.hotel_key === b.key && d.paid_cents === booking.price_cents;
+      return d?.booking_id === booking.id && d.hotel_key === b.key && d.paid_cents === paid;
     }).at(-1);
     const prevEst = (prev?.data as { est_cents?: number } | null)?.est_cents;
     if (typeof prevEst === "number" && !(prevEst - b.est_cents >= Math.max(REPEAT_DROP.cents, (prevEst * REPEAT_DROP.pct) / 100))) continue;
@@ -112,8 +115,8 @@ export async function bookingAlerts(db: SqlDriver, trip: Trip, watch: Watch, wat
           owner_ref: watch.owner_ref,
           kind: "beats_booking",
           title: `Beats your booking: ${b.name}, ${dateSpan(dateOf(booking.starts), dateOf(booking.ends!))}`,
-          message: `About ${formatMoney(b.est_cents, cur)} with taxes vs ${formatMoney(booking.price_cents!, cur)} paid for ${booking.title}: saves about ${formatMoney(b.saving_cents, cur)}. ${how} Free cancellation on your booking ends ${shortDate(booking.refundable_until!)}${left >= 0 ? ` (${left} day${left === 1 ? "" : "s"} left)` : ""}.`,
-          data: { booking_id: booking.id, hotel_key: b.key, est_cents: b.est_cents, paid_cents: booking.price_cents, saving_cents: b.saving_cents, same_hotel: b.same_hotel, refundable: b.refundable, url: b.url, price_cents: b.est_cents },
+          message: `About ${formatMoney(b.est_cents, cur)} with taxes vs ${formatMoney(paid, cur)} paid for ${booking.title}: saves about ${formatMoney(b.saving_cents, cur)}. ${how} Free cancellation on your booking ends ${shortDate(booking.refundable_until!)}${left >= 0 ? ` (${left} day${left === 1 ? "" : "s"} left)` : ""}.`,
+          data: { booking_id: booking.id, hotel_key: b.key, est_cents: b.est_cents, paid_cents: paid, saving_cents: b.saving_cents, same_hotel: b.same_hotel, refundable: b.refundable, url: b.url, price_cents: b.est_cents },
         },
         now,
       ),

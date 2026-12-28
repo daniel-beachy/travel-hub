@@ -9,7 +9,7 @@ import { Card, Empty } from "./Shell.tsx";
 const LEVEL: Record<TripPlan["checks"][number]["level"], { label: string; tone: string }> = {
   problem: { label: "Problem", tone: "border-alert bg-alert-wash text-alert" },
   warn: { label: "Check", tone: "border-alert text-alert" },
-  todo: { label: "To book", tone: "border-accent text-accent" },
+  todo: { label: "To do", tone: "border-accent text-accent" },
   info: { label: "Note", tone: "text-muted" },
 };
 
@@ -26,7 +26,7 @@ export function BookingsTab({ plan, slug }: { plan: TripPlan; slug: string }) {
   const serious = plan.checks.filter((c) => c.level === "problem" || c.level === "warn");
   return (
     <div className="grid gap-4">
-      <Card title="Does it fit?" action={plan.bookings.length ? `${plural(plan.bookings.length, "booking")} · ${money(plan.paid_cents)} paid` : undefined}>
+      <Card title="Does it fit?" action={plan.bookings.length ? `${plural(plan.bookings.length, "booking")} · ${money(plan.paid_cents)} paid${plan.uncounted ? `, not counting ${plan.uncounted} in another currency` : ""}` : undefined}>
         {plan.checks.length === 0 ? (
           <Empty>Everything is booked and fits together.</Empty>
         ) : (
@@ -144,7 +144,7 @@ function BookingRow({ b, deadline }: { b: Booking; deadline?: TripPlan["deadline
           <span className="chip text-[11px]">{KIND[b.kind]}</span>
           <span className="font-medium">{b.title}</span>
         </div>
-        <div className="num">{b.price_cents !== null ? money(b.price_cents) : <span className="text-faint">no price recorded</span>}</div>
+        <div className="num">{b.price_cents !== null ? money(b.price_cents, b.currency) : <span className="text-faint">no price recorded</span>}</div>
       </div>
       <div className="text-muted">
         {when(b.starts)}

@@ -1,7 +1,7 @@
-import { first, InvalidInput, NotFound, type SqlDriver } from "@travel-hub/watch";
+import { first, formatMoney, InvalidInput, NotFound, type SqlDriver } from "@travel-hub/watch";
 import { addDays, dateSpan, daysBetween, isDate, shortDate } from "./dates.ts";
 import { rebaseTrip } from "./tripAlerts.ts";
-import { gapNote, MEALS, type Meals, type Trip } from "./trips.ts";
+import { gapNote, MEALS, type Meals, type Trip, type TripSpec } from "./trips.ts";
 
 /**
  * What the owners booked for a trip: flights, the stay, a car, a course. One row
@@ -30,6 +30,9 @@ export interface BookingFields {
   /** Everything paid, taxes and fees at the hotel included, for the whole party. */
   price_cents: number | null;
   currency: string;
+  /** When it was paid in another currency: what it came to in the trip's, `trip_currency`. Totals use this. */
+  trip_price_cents: number | null;
+  trip_currency: string | null;
   /** Last day free cancellation is possible; null: non-refundable or unknown. */
   refundable_until: string | null;
   /** Flights: the spec leg it covers, airports, airline code, flight numbers. */
@@ -105,6 +108,8 @@ const EMPTY: Omit<BookingFields, "kind" | "title" | "starts"> = {
   notes: null,
   price_cents: null,
   currency: "USD",
+  trip_price_cents: null,
+  trip_currency: null,
   refundable_until: null,
   leg_id: null,
   from: null,
@@ -165,6 +170,15 @@ export function validateBooking(trip: Trip, input: BookingInput, cur?: BookingFi
     set("price_cents", p);
   }
   if (input.currency !== undefined) set("currency", text(input.currency, "currency", 3)?.toUpperCase() ?? "USD");
+  // A new price or currency makes an older conversion wrong.
+  if (cur && (b.price_cents !== cur.price_cents || b.currency !== cur.currency)) set("trip_price_cents", null);
+  if (input.trip_price_cents !== undefined) {
+    const p = input.trip_price_cents;
+    if (p !== null && (typeof p !== "number" || !Number.isInteger(p) || p < 0)) fail(`trip_price_cents must be whole cents in ${trip.spec.currency}, 0 or more, or null`);
+    set("trip_price_cents", p);
+    set("trip_currency", trip.spec.currency);
+  }
+  if (b.trip_price_cents === null) set("trip_currency", null);
   if (input.refundable_until !== undefined) {
     const r = input.refundable_until;
     if (r !== null && !isDate(r)) fail("refundable_until must be the last day of free cancellation, YYYY-MM-DD, or null");
@@ -216,6 +230,18 @@ export function validateBooking(trip: Trip, input: BookingInput, cur?: BookingFi
   } else if (b.stay_id !== null || b.hotel_key !== null) fail("stay_id and hotel_key are only for stays");
   return b;
 }
+
+/**
+ * What a booking cost in the trip's currency, or null when that isn't known: no price recorded,
+ * or paid in another currency with no `trip_price_cents`. Currencies are never mixed or converted.
+ */
+export function paidCents(spec: Pick<TripSpec, "currency">, b: BookingFields): number | null {
+  if (b.price_cents === 0 || b.currency === spec.currency.toUpperCase()) return b.price_cents;
+  return b.trip_currency === spec.currency ? b.trip_price_cents : null;
+}
+
+/** Paid, but in a currency the trip's total can't count yet. */
+export const needsTripPrice = (spec: Pick<TripSpec, "currency">, b: BookingFields): boolean => b.price_cents !== null && paidCents(spec, b) === null;
 
 export async function getBooking(db: SqlDriver, id: number): Promise<Booking> {
   const r = await first<BookingRow>(db, "SELECT * FROM bookings WHERE id = ?", [id]);
@@ -296,7 +322,10 @@ export interface TripPlan {
   days: PlanDay[];
   checks: PlanCheck[];
   deadlines: { booking_id: number; title: string; date: string; days_left: number }[];
+  /** Everything paid, in the trip's currency. */
   paid_cents: number;
+  /** Bookings paid in another currency that aren't in `paid_cents`, because what they came to isn't recorded. */
+  uncounted: number;
 }
 
 /** Free cancellation this close or closer shows as a warning. */
@@ -445,6 +474,9 @@ export function tripPlan(trip: Trip, all: Booking[], today: string): TripPlan {
       if (a.starts < b.ends! && b.starts < a.ends!) checks.push({ level: "warn", text: `${a.title} and ${b.title} overlap.`, booking_ids: [a.id, b.id] });
     }
 
+  for (const b of bookings.filter((b) => needsTripPrice(spec, b)))
+    checks.push({ level: "todo", text: `${b.title} was paid in ${b.currency} (${formatMoney(b.price_cents!, b.currency)}): record what it came to in ${spec.currency} so it counts in the trip's total.`, booking_ids: [b.id] });
+
   // Free-cancellation deadlines.
   const deadlines: TripPlan["deadlines"] = [];
   for (const b of bookings) {
@@ -493,5 +525,5 @@ export function tripPlan(trip: Trip, all: Booking[], today: string): TripPlan {
 
   const order: CheckLevel[] = ["problem", "warn", "todo", "info"];
   checks.sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
-  return { bookings, cancelled, days, checks, deadlines, paid_cents: bookings.reduce((s, b) => s + (b.price_cents ?? 0), 0) };
+  return { bookings, cancelled, days, checks, deadlines, paid_cents: bookings.reduce((s, b) => s + (paidCents(spec, b) ?? 0), 0), uncounted: bookings.filter((b) => needsTripPrice(spec, b)).length };
 }

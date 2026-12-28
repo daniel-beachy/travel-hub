@@ -1,9 +1,14 @@
-const usdWhole = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const whole = new Map<string, Intl.NumberFormat>();
 
-/** $1,234 (travel prices read best without cents). */
-export function money(cents: number | null | undefined): string {
+/** $1,234, or €1,234 or SEK 1,234 for another currency (travel prices read best without cents). */
+export function money(cents: number | null | undefined, currency = "USD"): string {
   if (cents === null || cents === undefined) return "—";
-  return usdWhole.format(Math.round(cents / 100));
+  let f = whole.get(currency);
+  if (!f) {
+    f = new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 });
+    whole.set(currency, f);
+  }
+  return f.format(Math.round(cents / 100));
 }
 
 /** $1.2K for tight spots. */
