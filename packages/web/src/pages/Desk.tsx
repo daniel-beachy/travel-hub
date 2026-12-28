@@ -93,7 +93,7 @@ export function Desk() {
               <ul className="grid gap-1.5 px-4 py-3 text-[13px]">
                 {deadlines.map((d) => (
                   <li key={`${d.date}${d.text}`} className="flex gap-3">
-                    <span className="num w-14 shrink-0 text-muted">{day(d.date).replace(/, \d{4}$/, "")}</span>
+                    <span className="num w-[5.25rem] shrink-0 whitespace-nowrap text-muted">{day(d.date).replace(/, \d{4}$/, "")}</span>
                     <span className="min-w-0">
                       {d.text}
                       {d.trip && <span className="text-faint"> · {d.trip.name}</span>}

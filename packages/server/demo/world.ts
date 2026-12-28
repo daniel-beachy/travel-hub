@@ -1,7 +1,8 @@
-import { type BookingInput, checkAndNotify, type Deps, getTrip, saveBooking, saveTrip, setHotelFeedback, setHotelProfile, setPeople, setPick, type Trip } from "@travel-hub/core";
+import { type BookingInput, checkAndNotify, type Deps, getTrip, saveBooking, saveTrip, setHotelFeedback, setHotelProfile, setPeople, type Trip } from "@travel-hub/core";
 import { type SqlDriver, setSeriesTarget, listWatches } from "@travel-hub/watch";
 import type { NotebookFiles } from "../../web/src/demo/notebook.ts";
 import { type Hotel, hotelKey as key, type MadeUpWorld, madeUpGoogle } from "./google.ts";
+import { type Event, office } from "./office.ts";
 
 /**
  * The demo's three trips, played through the hub's own code: trips are saved, prices checked twice a day,
@@ -138,6 +139,8 @@ const WORLD: MadeUpWorld = {
     { on: "Blue Ladder Beach Club", from: "2031-02-05", to: "2031-02-07", factor: 0.68 },
     { on: "Hotel Polar Teacup", from: "2031-01-06", to: "2031-01-12", factor: 0.85 },
   ],
+  // The last three checks go without this one: the Health page has something to say, and no ranking hangs on it.
+  outages: [{ on: "HER-MKE-2031-05-24", from: "2031-02-11T12:00:00.000Z" }],
 };
 
 const CRETE = {
@@ -291,21 +294,26 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
   const at = (iso: string) => {
     t = Date.parse(iso);
   };
-  /** Check twice a day until a moment, doing each day's events once the clock passes them. */
-  const run = async (until: number, events: [string, () => Promise<unknown>][] = []) => {
+  /** Check twice a day until a moment, doing each day's events once the clock passes them, and the last ones up to `end`. */
+  const run = async (until: number, events: Event[] = [], end = until) => {
     const todo = [...events].sort(([a], [b]) => a.localeCompare(b));
-    for (;;) {
-      while (todo[0] && Date.parse(todo[0][0]) <= t) {
-        const back = t;
+    const play = async () => {
+      const back = t;
+      while (todo[0] && Date.parse(todo[0][0]) <= back) {
         const [when, act] = todo.shift()!;
         at(when);
         await act();
-        t = back;
       }
+      t = back;
+    };
+    for (;;) {
+      await play();
       await checkAndNotify(deps);
       if (t + HALF_DAY > until) break;
       t += HALF_DAY;
     }
+    t = end;
+    await play();
     if (todo.length) throw new Error(`Events left over: ${todo.map(([w]) => w).join(", ")}`);
   };
   const book = (trip: Trip, b: BookingInput) => saveBooking(db, trip, b, now());
@@ -334,6 +342,12 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
   const out = (await listWatches(db)).find((w) => w.owner_ref === `trip:${crete.id}/leg:out`)!;
   const verdict = (name: string, who: string, v: "love" | "like" | "maybe" | "no", note: string | null, slug: string) => () => setHotelFeedback(db, key(name), { who, verdict: v, note, trip: slug, name }, now());
 
+  const team = office(deps, { crete, north, breton });
+  for (const [when, act] of team.debrief) {
+    at(when);
+    await act();
+  }
+  at(START);
   await run(LAST_CHECK, [
     ...Object.entries(PROFILES).map(([name, p], i): [string, () => Promise<unknown>] => [`2030-12-${20 + i}T16:00:00.000Z`, () => setHotelProfile(db, key(name), p, now())]),
     ["2030-12-28T19:00:00.000Z", verdict("Harbour Thimble House", "Maya", "love", "The terrace!", "athens-and-crete")],
@@ -354,13 +368,8 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
     ["2031-01-18T17:00:00.000Z", () => book(north, { kind: "activity", title: "Northern lights by minibus", starts: "2031-03-10T18:30", ends: "2031-03-11T00:30", price_cents: 32_400, refundable_until: "2031-03-08", provider: "Made-up Night Tours", confirmation: "DEMO-AUR", notes: "They drive to wherever the sky is clear." })],
     ["2031-01-18T17:10:00.000Z", () => book(north, { kind: "activity", title: "Dog sledding", starts: "2031-03-12T09:15", ends: "2031-03-12T14:00", price_cents: 39_000, provider: "Made-up Sled Co.", confirmation: "DEMO-DOG", notes: "Lunch included." })],
     ["2031-01-30T18:00:00.000Z", verdict("The Lemon Astronomer", "Maya", "like", null, "athens-and-crete")],
-    [
-      "2031-02-10T15:30:00.000Z",
-      async () => {
-        await setPick(db, crete, { stay_id: "crete", hotel_key: key("Olive Comet Resort"), headline: "Everything included on a quiet cove, a third under its usual price", reasoning: "With meals and drinks in the rate it costs about what the old-town hotels do once dinners are added, and it has the pool Theo wants. It gives up the old town: 20 minutes by shuttle.", score: 8.6, ranking: [{ key: key("Olive Comet Resort"), score: 8.6 }, { key: key("Harbour Thimble House"), score: 8.3, note: "Maya's favorite; no pool" }, { key: key("Tortoise Moon Apartments"), score: 7.4, note: "Cheapest, needs a car" }] }, now());
-      },
-    ],
-  ]);
+    ...team.events,
+  ], Date.parse(AS_OF));
 
   // The owners clear alerts once they've read them; the last two weeks' are still there.
   await db.run("UPDATE alerts SET dismissed_at = ? WHERE created_at < '2031-01-29'", ["2031-01-29T08:00:00.000Z"]);
@@ -368,6 +377,7 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
   // Only the latest price of each series needs its flight or hotel facts; the rest is history, and most of the file.
   await db.run("UPDATE observations SET detail = NULL, url = NULL");
 
-  const notebook: NotebookFiles = { [north.slug]: { "guide.md": { text: GUIDE, modified: "2031-02-08T18:00:00.000Z" } } };
+  const { notebook } = team;
+  notebook[north.slug]!["guide.md"] = { text: GUIDE, modified: "2031-02-08T18:00:00.000Z" };
   return { notebook, trips: { crete: await getTrip(db, crete.id), north: await getTrip(db, north.id), breton: await getTrip(db, breton.id) } };
 }

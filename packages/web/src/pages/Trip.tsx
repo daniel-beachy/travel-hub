@@ -83,7 +83,7 @@ export function Trip() {
         <CheckNowButton trip={trip.slug} />
       </PageHeader>
 
-      <div className="mb-4 flex gap-1 border-b border-line" role="tablist" aria-label="Trip sections">
+      <div className="mb-4 flex gap-1 border-b border-line max-sm:gap-0" role="tablist" aria-label="Trip sections">
         {(
           [
             ["prices", "Prices"],

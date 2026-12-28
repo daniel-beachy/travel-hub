@@ -61,6 +61,8 @@ export interface MadeUpWorld {
   /** By search text. */
   towns: Record<string, { hotels: Hotel[]; taxPct: number }>;
   sales: Sale[];
+  /** Flight searches that go unanswered from a moment on: "HER-MKE-2031-05-24". */
+  outages?: { on: string; from: string }[];
 }
 
 const key = (name: string) => `demo-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
@@ -81,6 +83,7 @@ export function madeUpGoogle(w: MadeUpWorld, now: () => Date): ToolRunner {
 
   function flights(from: string, to: string, date: string) {
     const route = `${from}-${to}`;
+    if (w.outages?.some((o) => o.on === `${route}-${date}` && now().toISOString() >= o.from)) throw new Error("No answer from Google Flights");
     const r = w.routes[route];
     if (!r) return { success: true, flights: [] };
     const usual = r.fare * (r.dates?.[date] ?? 1);
