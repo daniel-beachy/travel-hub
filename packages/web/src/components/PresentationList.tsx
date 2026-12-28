@@ -13,9 +13,10 @@ export function PresentationList({ slug, items }: { slug: string; items: Present
             <a className="tap text-accent hover:underline" {...docLink(`/api/trips/${encodeURIComponent(slug)}/presentation/${encodeURIComponent(p.folder)}/`)}>
               Open the saved copy
             </a>
+            {/* Short on a phone, so the links stay side by side: stacked, their 44 px tap areas would cover each other. */}
             {p.artifact_url && (
               <a className="tap text-accent hover:underline" href={p.artifact_url} target="_blank" rel="noreferrer">
-                Open on Claude (with your votes)
+                Open on Claude<span className="max-sm:hidden"> (with your votes)</span>
               </a>
             )}
             <span className="text-faint">updated {ago(p.modified)}</span>
