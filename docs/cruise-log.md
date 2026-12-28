@@ -19,6 +19,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 03:23 UTC | done | T2 | npm run build:demo builds the dashboard to run the hub's own API in the page on sql.js, with an empty database for now, folders in memory and a pinned clock. npm run check:demo opened every page with no errors and no requests beyond its own files, and found no demo code in the normal build. Next is T3, the made-up trips. Subagents: none
 2026-12-28 03:25 UTC | lock | T3
 2026-12-28 03:29 UTC | done | T3 | Three made-up trips (Athens and Crete being planned, northern lights booked, Cape Breton finished), played through the hub's own code against a seeded pretend Google: same seed, same data, 1.7 MB. Tests cover that and what each trip must show. check:demo opened 29 pages with no errors. Trip, bookings and trips pages looked at in a mix of 1440, 1024 and 375 px, light and dark; the guide and presentations weren't opened. Next is T4. Subagents: none
+2026-12-28 04:06 UTC | lock | T4
 
 ## For the owner
 
