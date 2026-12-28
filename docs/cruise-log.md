@@ -66,6 +66,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 08:25 UTC | done | T14 | Published (CI and Demo green, list ticked on the live demo). New Packing tab per trip: a checklist from the owner's own packing.md and gear.md (read, never written), the nights, countries, bags, activities and weather; "Want to bring these?" with every optional thing on every trip; what was left out and why; after the trip two questions that shape the lists of trips like it. Tools trip_packing, update_packing, packing_debrief, packing_setup. Format in docs/PACKING.md. Migration travel:0009 is taken; the next is 0010. 24 new tests. Looked at all three trips across 1440, 1024 and 375 px, a mix of light and dark. Not checked: Open-Meteo's forecast answered 429 from the cloud, so that part is built from its documentation; usual weather and place names were tried for real. Subagents: none
 2026-12-28 08:25 UTC | lock | T15
 2026-12-28 08:29 UTC | done | T15 | Published (CI and Demo green, tried on the live demo). A trip can push "urgent": only an agent's own push, a finding that becomes urgent, and a check that has failed for a full day; every other alert stays on record with the reason. "To your phone" on the trip page sets it without touching prices or baselines. all and important work as before (tested). No migration; the next is 0010. 7 new tests. Alerts card seen at 1024 px dark and 375 px light. Not checked: a real push to a phone. Next is T7. Subagents: none
+2026-12-28 09:06 UTC | lock | T7
 
 ## For the owner
 
