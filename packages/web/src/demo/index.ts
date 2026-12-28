@@ -11,6 +11,8 @@ import { memoryNotebook, type NotebookFiles } from "./notebook.ts";
  * and are gone on reload. After the page and its data have loaded, nothing is sent anywhere.
  */
 export const DEMO_AS_OF = "demo.as_of";
+/** Everyone sees the same day, wherever they are; the data was written with it too (packages/server/demo/world.ts). */
+const DEMO_ZONE = "UTC";
 const OFF = "Live searches are off in the demo: its prices are made up.";
 
 const file = async (name: string) => {
@@ -29,7 +31,7 @@ async function boot() {
   // The clock starts at the data's last moment, so prices are fresh and deadlines are still ahead.
   const asOf = await getSetting<string>(db, DEMO_AS_OF);
   const loaded = Date.now();
-  if (asOf) setClock(() => Date.parse(asOf) + (Date.now() - loaded));
+  if (asOf) setClock(() => Date.parse(asOf) + (Date.now() - loaded), DEMO_ZONE);
   const now = () => new Date(asOf ? Date.parse(asOf) + (Date.now() - loaded) : Date.now());
   const off = async (): Promise<never> => {
     throw new InvalidInput(OFF);
@@ -37,6 +39,7 @@ async function boot() {
   const deps: AppDeps = {
     db,
     now,
+    timeZone: DEMO_ZONE,
     tools: { json: off, text: off },
     notifier: null,
     sleep: async () => {},

@@ -281,6 +281,9 @@ Tap a day for the plan. The tour's number is under Phone numbers.
 The library café, the cable car if the wind drops, or the polar museum.
 `;
 
+/** The demo's "today" is the same for every visitor. Also set in packages/web/src/demo/index.ts. */
+const DEMO_ZONE = "UTC";
+
 export interface DemoWorld {
   notebook: NotebookFiles;
   trips: { crete: Trip; north: Trip; breton: Trip };
@@ -290,7 +293,7 @@ export interface DemoWorld {
 export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
   let t = Date.parse("2030-09-08T14:20:00.000Z");
   const now = () => new Date(t);
-  const deps: Deps = { db, now, tools: madeUpGoogle(WORLD, now), notifier: { send: async () => {} }, sleep: async () => {} };
+  const deps: Deps = { db, now, timeZone: DEMO_ZONE, tools: madeUpGoogle(WORLD, now), notifier: { send: async () => {} }, sleep: async () => {} };
   const at = (iso: string) => {
     t = Date.parse(iso);
   };
@@ -316,7 +319,7 @@ export async function buildWorld(db: SqlDriver): Promise<DemoWorld> {
     await play();
     if (todo.length) throw new Error(`Events left over: ${todo.map(([w]) => w).join(", ")}`);
   };
-  const book = (trip: Trip, b: BookingInput) => saveBooking(db, trip, b, now());
+  const book = (trip: Trip, b: BookingInput) => saveBooking(db, trip, b, now(), DEMO_ZONE);
 
   await setPeople(db, ["Maya", "Theo"]);
 

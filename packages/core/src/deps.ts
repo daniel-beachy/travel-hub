@@ -11,6 +11,8 @@ export interface ToolRunner {
 export interface Deps {
   db: SqlDriver;
   now: () => Date;
+  /** Where the owner is, for "today" (an IANA name). Absent: the computer's own time zone. Tests and the demo set it. */
+  timeZone?: string;
   tools: ToolRunner;
   notifier: Notifier | null;
   /** Pause between calls to Google. Tests pass a no-op. */

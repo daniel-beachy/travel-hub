@@ -1,3 +1,4 @@
+import { dayAt } from "./dates.ts";
 import { first, InvalidInput, NotFound, type SqlDriver, type SqlValue } from "@travel-hub/watch";
 import type { HotelPick } from "./ranking.ts";
 import { getTrip, type Trip } from "./trips.ts";
@@ -371,8 +372,8 @@ export async function updateFinding(db: SqlDriver, id: number, input: { status?:
 }
 
 /** Open findings: new, seen or accepted, plus snoozed ones whose date has come. */
-export async function listFindings(db: SqlDriver, now: Date, opts: { trip_id?: number; all?: boolean; limit?: number } = {}): Promise<Finding[]> {
-  const today = now.toISOString().slice(0, 10);
+export async function listFindings(db: SqlDriver, now: Date, opts: { trip_id?: number; all?: boolean; limit?: number; time_zone?: string } = {}): Promise<Finding[]> {
+  const today = dayAt(now, opts.time_zone);
   const where = opts.all ? ["1 = 1"] : ["(status IN ('new', 'seen', 'accepted') OR (status = 'snoozed' AND snoozed_until <= ?))"];
   const params: SqlValue[] = opts.all ? [] : [today];
   if (opts.trip_id !== undefined) {

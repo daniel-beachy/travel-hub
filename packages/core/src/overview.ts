@@ -1,3 +1,4 @@
+import { today } from "./dates.ts";
 import { type Alert, type Freshness, listAlerts, listWatches, type SeriesRow, type Watch } from "@travel-hub/watch";
 import { tripPicks } from "./agency.ts";
 import { type Booking, bookedParts, listBookings, type TripPlan, tripPlan } from "./bookings.ts";
@@ -101,7 +102,7 @@ function fareCell(r: SeriesRow, maxLayoverHours: number | null, times: LegTimes 
 }
 
 /** Everything the dashboard and Claude need about one trip. */
-export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: string | number, opts: RankOptions = {}): Promise<TripOverview> {
+export async function tripOverview(deps: Pick<Deps, "db" | "now" | "timeZone">, idOrSlug: string | number, opts: RankOptions = {}): Promise<TripOverview> {
   const trip = await getTrip(deps.db, idOrSlug);
   const watches = await listWatches(deps.db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) });
   const byOwner = new Map(watches.map((w) => [w.owner_ref, w]));
@@ -184,6 +185,6 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
   }
 
   const alerts = await listAlerts(deps.db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id), limit: 20 });
-  const plan = tripPlan(trip, allBookings, deps.now().toISOString().slice(0, 10));
+  const plan = tripPlan(trip, allBookings, today(deps));
   return { trip, ranking, tiers, picks, legs, stays, alerts, plan };
 }

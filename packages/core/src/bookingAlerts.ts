@@ -1,6 +1,6 @@
 import { type Alert, addAlert, alertsSince, formatMoney, listSeries, type SqlDriver, skipPush, type Watch } from "@travel-hub/watch";
 import { type Booking, bookedParts, DEFAULT_BEAT_CENTS, dateOf, listBookings, paidCents } from "./bookings.ts";
-import { dateSpan, daysBetween, shortDate } from "./dates.ts";
+import { dateSpan, dayAt, daysBetween, shortDate } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
 import { hotelProfiles, ruledOut } from "./hotels.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
@@ -40,13 +40,13 @@ export function beatMeals(b: Booking): Meals[] | null {
  * the owners, that would cost less than what was paid by the booking's margin. Only while
  * the booking can still be cancelled for free.
  */
-export async function beatsFor(db: SqlDriver, trip: Trip, watch: Watch, booking: Booking, now: Date): Promise<Beat[]> {
+export async function beatsFor(db: SqlDriver, trip: Trip, watch: Watch, booking: Booking, now: Date, timeZone?: string): Promise<Beat[]> {
   const stayId = /\/stay:([^/]+)$/.exec(watch.owner_ref ?? "")?.[1];
   const stay = trip.spec.stays.find((s) => s.id === stayId);
   // What was paid in another currency can't be compared until it's recorded in the trip's.
   const paid = paidCents(trip.spec, booking);
   if (!stay || !booking.ends || paid === null || !booking.refundable_until) return [];
-  if (booking.refundable_until < now.toISOString().slice(0, 10)) return [];
+  if (booking.refundable_until < dayAt(now, timeZone)) return [];
   const ci = dateOf(booking.starts);
   const co = dateOf(booking.ends);
   const meals = beatMeals(booking);
@@ -79,7 +79,7 @@ export async function beatsFor(db: SqlDriver, trip: Trip, watch: Watch, booking:
  * (new lows, deals, targets) off the phone, and for a stay raise `beats_booking` for hotels
  * that beat the booking like for like. Returns the alerts raised.
  */
-export async function bookingAlerts(db: SqlDriver, trip: Trip, watch: Watch, watchAlerts: Alert[], now: Date): Promise<Alert[]> {
+export async function bookingAlerts(db: SqlDriver, trip: Trip, watch: Watch, watchAlerts: Alert[], now: Date, timeZone?: string): Promise<Alert[]> {
   const part = /\/(leg|stay):([^/]+)$/.exec(watch.owner_ref ?? "");
   if (!part) return [];
   const booking = bookedParts(await listBookings(db, trip.id))[part[1] === "leg" ? "legs" : "stays"].get(part[2]!);
@@ -88,14 +88,14 @@ export async function bookingAlerts(db: SqlDriver, trip: Trip, watch: Watch, wat
   if (quiet.length) await skipPush(db, quiet, part[1] === "leg" ? FLIGHT_BOOKED_QUIET_REASON : BOOKED_QUIET_REASON);
   if (part[1] === "leg") return [];
 
-  const beats = await beatsFor(db, trip, watch, booking, now);
+  const beats = await beatsFor(db, trip, watch, booking, now, timeZone);
   if (!beats.length) return [];
   const since = new Date(now.getTime() - 60 * 86400_000).toISOString();
   const earlier = (await alertsSince(db, since, { namespace: NAMESPACE })).filter((a) => a.kind === "beats_booking" && a.watch_id === watch.id);
   const raised: Alert[] = [];
   const cur = trip.spec.currency;
   const paid = paidCents(trip.spec, booking)!;
-  const left = daysBetween(now.toISOString().slice(0, 10), booking.refundable_until!);
+  const left = daysBetween(dayAt(now, timeZone), booking.refundable_until!);
   for (const b of beats) {
     if (raised.length >= BEATS_PER_CHECK) break;
     const prev = earlier.filter((a) => {

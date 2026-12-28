@@ -1,6 +1,6 @@
 import { Marked } from "marked";
 import { type Booking, listBookings, type PlanDay, type TripPlan, tripPlan } from "./bookings.ts";
-import { dateSpan, isDate } from "./dates.ts";
+import { dateSpan, isDate, today } from "./dates.ts";
 import type { Deps } from "./deps.ts";
 import { tripFolder } from "./notebook.ts";
 import type { Trip } from "./trips.ts";
@@ -262,9 +262,9 @@ export function sameGuide(a: string, b: string): boolean {
 }
 
 /** Build a trip's guide from the hub and the trip's guide.md. */
-export async function tripGuide(deps: Pick<Deps, "db" | "now" | "notebook">, trip: Trip): Promise<string> {
+export async function tripGuide(deps: Pick<Deps, "db" | "now" | "timeZone" | "notebook">, trip: Trip): Promise<string> {
   const now = deps.now();
-  const plan = tripPlan(trip, await listBookings(deps.db, trip.id), now.toISOString().slice(0, 10));
+  const plan = tripPlan(trip, await listBookings(deps.db, trip.id), today(deps));
   const folder = deps.notebook ? await tripFolder(deps.notebook, trip) : null;
   const markdown = folder ? await deps.notebook!.read(folder, "guide.md") : null;
   return buildGuide({ trip, plan, markdown, made: now.toISOString() });

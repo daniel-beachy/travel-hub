@@ -1,3 +1,4 @@
+import { today } from "../dates.ts";
 import { dismissAlert, getWatch, InvalidInput, listAlerts, listSeries, listWatches, NotFound, pricesSince, seriesHistory, setPaused, setTarget } from "@travel-hub/watch";
 import { Hono } from "hono";
 import { addNote, answerQuestion, getPeople, listFindings, listNotes, listQuestions, listRuns, setPeople, tripPicks, updateFinding } from "../agency.ts";
@@ -87,7 +88,7 @@ export function createApp(deps: AppDeps) {
   /** Bookings by day, the fit check and deadlines. */
   app.get("/trips/:id/plan", async (c) => {
     const trip = await getTrip(deps.db, c.req.param("id"));
-    return c.json(tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), deps.now().toISOString().slice(0, 10)));
+    return c.json(tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), today(deps)));
   });
 
   /** The offline guide, as the one file that goes on the phone. ?download=1 saves it. */
@@ -125,7 +126,7 @@ export function createApp(deps: AppDeps) {
     const trip = await getTrip(deps.db, c.req.param("id"));
     const now = deps.now();
     const all = await listFindings(deps.db, now, { trip_id: trip.id, all: true, limit: 200 });
-    const open = new Set((await listFindings(deps.db, now, { trip_id: trip.id })).map((f) => f.id));
+    const open = new Set((await listFindings(deps.db, now, { trip_id: trip.id, time_zone: deps.timeZone })).map((f) => f.id));
     return c.json({
       notebook: await tripNotebook(deps.notebook, trip),
       findings: all.filter((f) => open.has(f.id)),

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { type Deps, listBookings, listTrips, sameGuide, type Trip, tripGuide } from "@travel-hub/core";
+import { addDays, type Deps, listBookings, listTrips, sameGuide, today, type Trip, tripGuide } from "@travel-hub/core";
 import { getSetting, type SqlDriver, setSetting } from "@travel-hub/watch";
 
 /**
@@ -40,8 +40,8 @@ export function writeGuide(path: string, html: string): boolean {
 export const guideFile = (dir: string, trip: Trip) => join(dir, `${trip.slug}.html`);
 
 /** Trips whose guide is kept up to date: something booked, and not over more than two days ago. */
-export async function guideTrips(deps: Pick<Deps, "db" | "now">): Promise<Trip[]> {
-  const cutoff = new Date(deps.now().getTime() - 2 * 86400_000).toISOString().slice(0, 10);
+export async function guideTrips(deps: Pick<Deps, "db" | "now" | "timeZone">): Promise<Trip[]> {
+  const cutoff = addDays(today(deps), -2);
   const out: Trip[] = [];
   for (const t of await listTrips(deps.db)) {
     if (t.status === "done" || t.spec.legs.at(-1)!.dates.to < cutoff) continue;
@@ -51,7 +51,7 @@ export async function guideTrips(deps: Pick<Deps, "db" | "now">): Promise<Trip[]
 }
 
 /** Refresh the synced copies. Does nothing while syncing is off. */
-export async function syncGuides(deps: Pick<Deps, "db" | "now" | "notebook">): Promise<string[]> {
+export async function syncGuides(deps: Pick<Deps, "db" | "now" | "timeZone" | "notebook">): Promise<string[]> {
   const dir = await guideSyncDir(deps.db);
   if (!dir) return [];
   const written: string[] = [];
