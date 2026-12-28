@@ -1,5 +1,5 @@
-import { InvalidInput, type Provider, type Quote } from "@travel-hub/watch";
-import { isDate, shortDate } from "../dates.ts";
+import { InvalidInput, NothingToCheck, type Provider, type Quote } from "@travel-hub/watch";
+import { DATES_PASSED, isDate, shortDate, today } from "../dates.ts";
 import type { Deps } from "../deps.ts";
 
 export type MaxStops = "ANY" | "0" | "1" | "2+";
@@ -226,16 +226,19 @@ export interface FlightDetail {
 /**
  * One quote per from × to × date: the cheapest fare for the whole party.
  * Calls are spaced out. A route that fails is skipped (its series just gets
- * no new price); the check fails only if every call fails.
+ * no new price); the check fails only if every call fails. Days that are over
+ * aren't searched: Google refuses them.
  */
-export function flightProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provider {
+export function flightProvider(deps: Pick<Deps, "tools" | "sleep" | "log" | "now" | "timeZone">): Provider {
   return async (raw) => {
     const p = raw as unknown as FlightWatchParams;
     const quotes: Quote[] = [];
     const errors: string[] = [];
     const failed: string[] = [];
     let calls = 0;
-    for (const date of p.dates) {
+    const dates = p.dates.filter((d) => d >= today(deps));
+    if (p.dates.length && !dates.length) throw new NothingToCheck(DATES_PASSED);
+    for (const date of dates) {
       for (const from of p.from) {
         for (const to of p.to) {
           if (from === to) continue;
@@ -266,7 +269,7 @@ export function flightProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Pro
     }
     if (quotes.length === 0 && errors.length > 0) throw new Error(errors.slice(0, 3).join("; "));
     if (errors.length) deps.log?.(`  ${errors.length} flight searches failed: ${errors[0]}`);
-    return { provider: "fli", quotes, failed };
+    return { provider: "fli", quotes, failed, searches: calls };
   };
 }
 

@@ -6,7 +6,7 @@ import { pageAlerts, pageProvider } from "./pages.ts";
 import { flightProvider } from "./providers/flights.ts";
 import { stayProvider } from "./providers/stays.ts";
 import { tripsTouched, updateTripBest } from "./tripAlerts.ts";
-import { listTrips, settleBookedWatches } from "./trips.ts";
+import { listTrips, settleWatches } from "./trips.ts";
 
 export function providers(deps: Deps): ProviderRegistry {
   return { flight: flightProvider(deps), stay: stayProvider(deps), page: pageProvider(deps) };
@@ -37,8 +37,8 @@ export async function checkAndNotify(deps: Deps, opts: { ids?: number[] } = {}):
 }
 
 async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Promise<CheckRun> {
-  // A booked stay is watched through its last day of free cancellation, and no longer.
-  for (const trip of await listTrips(deps.db)) await settleBookedWatches(deps.db, trip, deps.now(), deps.timeZone);
+  // A watch stops with its last date, and a booked stay's with its last day of free cancellation.
+  for (const trip of await listTrips(deps.db)) await settleWatches(deps.db, trip, deps.now(), deps.timeZone);
   const result = await runChecks(deps.db, providers(deps), { now: deps.now, ids: opts.ids, namespace: NAMESPACE, log: deps.log });
   const trip_alerts: Alert[] = [];
   for (const trip of await tripsTouched(

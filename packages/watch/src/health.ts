@@ -22,6 +22,8 @@ export interface CheckPoint {
   error: string | null;
   /** Searches that failed though the check went on. */
   failed: number;
+  /** Searches the check set out to make; null for checks from before this was recorded. */
+  searches: number | null;
 }
 
 export interface WatchHealth {
@@ -54,9 +56,17 @@ function median(xs: number[]): number | null {
   return s.length % 2 ? s[m]! : Math.round((s[m - 1]! + s[m]!) / 2);
 }
 
+/**
+ * The usual count, scaled to the searches this check made: a trip's dates pass one by one, and a changed trip
+ * searches more or fewer of them.
+ */
+function usualFor(last: CheckPoint, before: CheckPoint[], count: (c: CheckPoint) => number): number | null {
+  return median(before.map((c) => (last.searches && c.searches ? Math.round((count(c) * last.searches) / c.searches) : count(c))));
+}
+
 export async function checkHistory(db: SqlDriver, watchId: number, limit = HISTORY): Promise<CheckPoint[]> {
   const rows = await db.all<CheckPoint>(
-    `SELECT c.id, c.started_at, c.status, c.series_count AS results, c.error, COALESCE(json_array_length(c.failed), 0) AS failed,
+    `SELECT c.id, c.started_at, c.status, c.series_count AS results, c.error, c.searches, COALESCE(json_array_length(c.failed), 0) AS failed,
        (SELECT count(*) FROM observations o WHERE o.check_id = c.id AND o.price_cents IS NOT NULL) AS priced
      FROM checks c WHERE c.watch_id = ? ORDER BY c.id DESC LIMIT ?`,
     [watchId, limit],
@@ -68,8 +78,8 @@ export function judgeWatch(w: Watch, history: CheckPoint[], now: Date): WatchHea
   const ok = history.filter((c) => c.status === "ok");
   const last = ok.at(-1) ?? null;
   const before = ok.slice(0, -1).slice(-10);
-  const usual = median(before.map((c) => c.results));
-  const usualPriced = median(before.map((c) => c.priced));
+  const usual = last && usualFor(last, before, (c) => c.results);
+  const usualPriced = last && usualFor(last, before, (c) => c.priced);
   const reasons: string[] = [];
   let level: HealthLevel = "ok";
   const raise = (l: "warn" | "bad", why: string) => {
@@ -77,7 +87,10 @@ export function judgeWatch(w: Watch, history: CheckPoint[], now: Date): WatchHea
     if (l === "bad" || level === "ok") level = l;
   };
 
-  if (!w.active) level = "paused";
+  if (!w.active) {
+    level = "paused";
+    if (w.off_reason) reasons.push(w.off_reason);
+  }
   else {
     if (w.consecutive_errors >= 2) raise("bad", `${w.consecutive_errors} failed checks in a row${w.last_error ? `: ${w.last_error.slice(0, 140)}` : ""}`);
     else if (w.consecutive_errors === 1) raise("warn", `The last check failed${w.last_error ? `: ${w.last_error.slice(0, 140)}` : ""}`);
@@ -130,9 +143,9 @@ export async function resultDropAlerts(db: SqlDriver, watches: Watch[], now: Dat
     const ok = (await checkHistory(db, w.id, 14)).filter((c) => c.status === "ok");
     if (ok.length < 4) continue;
     const [a, b] = ok.slice(-2);
-    const usual = median(ok.slice(0, -2).map((c) => c.results));
+    const usual = b ? usualFor(b, ok.slice(0, -2), (c) => c.results) : null;
     if (!usual || !a || !b) continue;
-    const low = (c: CheckPoint) => c.results === 0 || c.results <= usual * DROP_WARN || (c.results > 0 && c.priced === 0 && !UNPRICED_KINDS.has(w.kind));
+    const low = (c: CheckPoint) => c.results === 0 || c.results <= (usualFor(c, ok.slice(0, -2), (x) => x.results) ?? 0) * DROP_WARN || (c.results > 0 && c.priced === 0 && !UNPRICED_KINDS.has(w.kind));
     if (!low(a) || !low(b)) continue;
     const since = new Date(now.getTime() - 86400_000).toISOString();
     const recent = await first(db, "SELECT id FROM alerts WHERE watch_id = ? AND kind = 'results_drop' AND created_at >= ?", [w.id, since]);

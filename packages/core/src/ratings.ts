@@ -1,4 +1,5 @@
 import { type Freshness, listSeries, priceFreshness, pricesSince, type SeriesRow, type SqlDriver, type Watch } from "@travel-hub/watch";
+import { dayAt } from "./dates.ts";
 import { type DealRating, type Histories, loadHistories, rateFare, rateStay } from "./deals.ts";
 import { type FlightDetail, parseFlightSeries } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
@@ -12,11 +13,32 @@ export interface RatedWatch {
   /** By series: its rating, for every series with a current price. */
   ratings: Map<string, DealRating>;
   /** Which rows' prices still stand; the others are sold out, dropped from Google's 25, or too old. */
-  fresh: Freshness;
+  fresh: WatchFreshness;
 }
 
-/** Which of a watch's prices still stand. A hotel search lists what's on offer; a fare has a search of its own. */
-export const watchFreshness = (db: SqlDriver, watch: Watch): Promise<Freshness> => priceFreshness(db, watch, { listings: watch.kind === "stay" });
+export interface WatchFreshness extends Freshness {
+  /** Is this day (YYYY-MM-DD) one the watch no longer searches: over by the time of its latest check? */
+  past(date: string): boolean;
+}
+
+/**
+ * Which of a watch's prices still stand. A hotel search lists what's on offer; a fare has a search of its own.
+ * A day that was over at the latest check has no price; a trip that's done keeps the prices it was last checked at.
+ */
+export async function watchFreshness(db: SqlDriver, watch: Watch): Promise<WatchFreshness> {
+  const fresh = await priceFreshness(db, watch, { listings: watch.kind === "stay" });
+  const checkedOn = watch.last_checked_at ? dayAt(new Date(watch.last_checked_at)) : "";
+  const past = (date: string) => date < checkedOn;
+  const startOf = (series: string) => (watch.kind === "stay" ? parseStaySeries(series)?.check_in : parseFlightSeries(series)?.date) ?? null;
+  return {
+    ...fresh,
+    past,
+    current(r) {
+      const day = startOf(r.series);
+      return !(day && past(day)) && fresh.current(r);
+    },
+  };
+}
 
 /**
  * Rate every current price of one watch: fares against Google's typical range,

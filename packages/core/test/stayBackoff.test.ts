@@ -17,6 +17,7 @@ function setup(refuse: (call: number) => boolean) {
       text: async () => "",
     },
     sleep: async (ms: number) => void pauses.push(ms),
+    now: () => new Date("2029-12-01T12:00:00Z"),
   });
   return { run: () => provider({ query: "Testville", pairs, adults: 2 }, {}), pauses, calls: () => calls };
 }
