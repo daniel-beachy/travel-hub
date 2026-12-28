@@ -21,6 +21,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 03:29 UTC | done | T3 | Three made-up trips (Athens and Crete being planned, northern lights booked, Cape Breton finished), played through the hub's own code against a seeded pretend Google: same seed, same data, 1.7 MB. Tests cover that and what each trip must show. check:demo opened 29 pages with no errors. Trip, bookings and trips pages looked at in a mix of 1440, 1024 and 375 px, light and dark; the guide and presentations weren't opened. Next is T4. Subagents: none
 2026-12-28 04:06 UTC | lock | T4
 2026-12-28 04:15 UTC | done | T4 | The demo has a team: 100-odd runs over eight weeks, findings, questions, notes with replies, a brief and journal per trip, research notes, and one health warning (a flight search that stopped answering). Every price in them is read from the hub on the day it "happens"; 5 new tests hold them to the prices and bookings. Also fixed on the real pages: "4 opens", wrapped dates in Coming up, trip tabs 2 px too wide on a phone. CI green. Desk, Health, Team and Plan pages opened at 1440, 1024 and 375 px, light and dark; about half of those screenshots looked at, all checked for overflow. Next is T5. Subagents: none
+2026-12-28 04:15 UTC | lock | T5
 
 ## For the owner
 
