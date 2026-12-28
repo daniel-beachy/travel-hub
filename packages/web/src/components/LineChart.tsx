@@ -1,11 +1,23 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { moment, money, moneyCompact } from "../lib/format.ts";
 
 /** A small price-over-time line. The lowest point is marked. */
 export function LineChart({ points, height = 180 }: { points: { observed_at: string; price_cents: number | null }[]; height?: number }) {
+  // Drawn at the card's real width, so the labels keep their size on every screen.
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(640);
+  useLayoutEffect(() => {
+    if (!box.current) return;
+    const seen = new ResizeObserver(([e]) => e && setW(Math.max(260, Math.round(e.contentRect.width))));
+    seen.observe(box.current);
+    return () => seen.disconnect();
+  }, []);
+  return <div ref={box}><Line points={points} W={W} H={W > 700 ? height + 40 : height} /></div>;
+}
+
+function Line({ points, W, H }: { points: { observed_at: string; price_cents: number | null }[]; W: number; H: number }) {
   const pts = points.filter((p): p is { observed_at: string; price_cents: number } => p.price_cents !== null);
   if (pts.length < 2) return <p className="py-3 text-center text-[13px] text-muted">{pts.length === 1 ? `One price so far: ${money(pts[0]!.price_cents)}. The line starts after the next check.` : "No prices yet."}</p>;
-  const W = 640;
-  const H = height;
   const pad = { l: 48, r: 12, t: 12, b: 24 };
   const xs = pts.map((p) => Date.parse(p.observed_at));
   const ys = pts.map((p) => p.price_cents);
@@ -20,12 +32,12 @@ export function LineChart({ points, height = 180 }: { points: { observed_at: str
   const d = pts.map((p, i) => `${i ? "L" : "M"}${sx(xs[i]!).toFixed(1)},${sy(p.price_cents).toFixed(1)}`).join("");
   const lowIdx = ys.indexOf(Math.min(...ys));
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Price from ${money(ys[0]!)} to ${money(ys.at(-1)!)}, low ${money(ys[lowIdx]!)}`}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label={`Price from ${money(ys[0]!)} to ${money(ys.at(-1)!)}, low ${money(ys[lowIdx]!)}`}>
       {[y0, (y0 + y1) / 2, y1].map((y) => (
         <g key={y}>
           <line x1={pad.l} x2={W - pad.r} y1={sy(y)} y2={sy(y)} stroke="var(--line-soft)" />
           <text x={pad.l - 6} y={sy(y) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">
-            {moneyCompact(y)}
+            {y < 1_000_000 ? money(Math.round(y / 100) * 100) : moneyCompact(y)}
           </text>
         </g>
       ))}

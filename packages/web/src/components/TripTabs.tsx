@@ -48,7 +48,7 @@ export function TierCards({ tiers, sort, hotels }: { tiers: Tier[]; sort: "per_n
                     {tripDates(r)} · {plural(r.nights, "night")} · from {r.legs[0]!.from}
                   </div>
                   <div className={`text-[12px] ${cheapest !== null && value(r) === cheapest ? "font-medium text-good" : "text-muted"}`}>
-                    {settled ? "Everything at what you paid" : t.id === "booked" ? "With what you've booked; open parts at today's prices" : cheapest === null || value(r) === cheapest ? "Cheapest way" : `+${money(value(r) - cheapest)}${sort === "per_night" ? " a night" : ""} vs the cheapest`}
+                    {settled ? "Flights and stays at what you paid" : t.id === "booked" ? "With what you've booked; open parts at today's prices" : cheapest === null || value(r) === cheapest ? "Cheapest way" : `+${money(value(r) - cheapest)}${sort === "per_night" ? " a night" : ""} vs the cheapest`}
                   </div>
                   {r.stays.map((s) => {
                     const h = hotels.get(s.hotel.key);
