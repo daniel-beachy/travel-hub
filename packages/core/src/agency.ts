@@ -1,4 +1,6 @@
+import { bookedParts, listBookings } from "./bookings.ts";
 import { dayAt } from "./dates.ts";
+import { hotelProfiles } from "./hotels.ts";
 import { first, InvalidInput, NotFound, type SqlDriver, type SqlValue } from "@travel-hub/watch";
 import type { HotelPick } from "./ranking.ts";
 import { getTrip, type Trip } from "./trips.ts";
@@ -505,9 +507,13 @@ export async function setPick(
 
 export async function tripPicks(db: SqlDriver, trip_id: number): Promise<HotelPick[]> {
   const rows = await db.all<Record<string, unknown>>("SELECT * FROM hotel_picks WHERE trip_id = ? ORDER BY stay_id", [trip_id]);
+  if (!rows.length) return [];
+  const profiles = await hotelProfiles(db);
+  const booked = bookedParts(await listBookings(db, trip_id)).stays;
   return rows.map((r) => ({
     stay_id: r.stay_id as string,
     hotel_key: r.hotel_key as string,
+    turned_down_by: booked.has(r.stay_id as string) ? [] : (profiles.get(r.hotel_key as string)?.feedback ?? []).filter((f) => f.verdict === "no").map((f) => f.who),
     headline: r.headline as string,
     reasoning: r.reasoning as string,
     score: (r.score as number | null) ?? null,

@@ -168,9 +168,10 @@ export interface RankResult {
 function hotelOk(h: RankHotel, stay: StaySpec, opts: RankOptions, ruled?: Set<string>): boolean {
   if (h.total_cents === null) return false;
   if (h.booked_id !== undefined) return true;
+  // A "no" beats a pick made before it.
+  if (ruled?.has(h.key) && opts.hotel !== h.key) return false;
   const fixed = opts.stay_hotels?.[stay.id];
   if (fixed) return h.key === fixed;
-  if (ruled?.has(h.key) && opts.hotel !== h.key) return false;
   if (opts.meals && mealTier(mealsFor(stay, h)) !== opts.meals) return false;
   if (opts.hotel) return h.key === opts.hotel;
   if (stay.shortlist?.length) return stay.shortlist.includes(h.key);
@@ -448,6 +449,8 @@ export interface HotelPick {
   ranking: { key: string; score?: number; note?: string }[];
   set_at: string;
   run_id: number | null;
+  /** Who said no to this hotel. If anyone did, it isn't priced and the team has to choose again. Empty once the stay is booked. */
+  turned_down_by: string[];
 }
 
 export interface Tier {
