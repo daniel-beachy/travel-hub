@@ -30,6 +30,9 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 05:13 UTC | lock | B6
 2026-12-28 05:15 UTC | done | B6 | A target alerts once: at the next check if the price is already there, not again when a check finds no price in between, and again after the price was above it. set_target says how many prices it covers and warns when none do. Migration watch:0006 keeps targets that had already alerted from repeating. 4 of 5 changed tests failed on the old code; rise-and-fall is a guard. Subagents: none
 2026-12-28 05:15 UTC | lock | B7
+2026-12-28 05:18 UTC | done | B7 | A booked flight's lows, deals and targets stay off the phone and don't wake the team. A booked trip keeps a stay's watch on through its last day of free cancellation, following bookings as they are added, changed or cancelled. 3 tests that failed on the old code. The demo's northern trip now shows this. Subagents: none
+2026-12-28 05:18 UTC | done | B8 | Built with B7, same code: the owner's pause has its own column, and only resuming undoes it; a page watch comes back when its trip does. Watches a trip has switched off say "off" and have no Resume button. Migrations watch:0007 and travel:0006 keep existing pauses. 3 tests, two of which failed on the old code; the third is the migration's. Watch, Health and trip pages seen at 1440 px light and 1024 px dark; 375 px only by check:demo. Subagents: none
+2026-12-28 05:18 UTC | lock | B9
 
 ## For the owner
 
@@ -40,3 +43,4 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 - **2026-12-28, T3:** playing the made-up trips through the hub showed two real bugs, fixed on the way with tests: a booked "Q8 418, K9 902" counted as 3 stops, and a rental car "overlapped" every activity during it. Also seen and left alone: with two or more stays, a meal-plan tier ("All-inclusive") only shows a price if every stay has such a hotel.
 - **2026-12-28, for T5:** the demo's hotels don't exist, so their Photos, Map and TripAdvisor links lead to real sites that know nothing about them. T5 should turn them off in the demo or say so. "Check prices now" isn't switched off yet either.
 - **2026-12-28, T5:** the demo has no booking, photo, map or review links, since its flights and hotels do not exist. To reverse: `HotelLinks` in `packages/web/src/components/Deal.tsx` and `booking_url` in `packages/server/demo/google.ts`.
+- **2026-12-28, B8:** asking to watch the same page again (`watch_page`) also lifts a pause on it, as before. To reverse: the last lines of `savePageWatch` in `packages/core/src/pages.ts`.
