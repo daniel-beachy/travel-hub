@@ -28,6 +28,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 05:13 UTC | lock | B5
 2026-12-28 05:13 UTC | done | B5 | "Land by" now refuses landings between midnight and 05:00 and lets a red-eye through; the rule is in the save_trip description. The test failed on the old code. A limit that is itself between midnight and 05:00 now lets nothing land that night. Not checked: CI after the push. Subagents: none
 2026-12-28 05:13 UTC | lock | B6
+2026-12-28 05:15 UTC | done | B6 | A target alerts once: at the next check if the price is already there, not again when a check finds no price in between, and again after the price was above it. set_target says how many prices it covers and warns when none do. Migration watch:0006 keeps targets that had already alerted from repeating. 4 of 5 changed tests failed on the old code; rise-and-fall is a guard. Subagents: none
+2026-12-28 05:15 UTC | lock | B7
 
 ## For the owner
 
