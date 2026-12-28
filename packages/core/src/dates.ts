@@ -1,6 +1,16 @@
-/** Calendar dates as YYYY-MM-DD strings, with no time zones involved. */
+/** Calendar dates as YYYY-MM-DD strings, with no time zones involved, except to say which day it is now. */
 
 const DAY = 86_400_000;
+
+/** The calendar day a moment falls on in a time zone; the computer's own zone when none is given. */
+export function dayAt(at: Date, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
+  const get = (type: string) => parts.find((p) => p.type === type)!.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** Today where the owner is. A deadline ends with the owner's day, not at midnight UTC. */
+export const today = (deps: { now: () => Date; timeZone?: string }): string => dayAt(deps.now(), deps.timeZone);
 
 export function isDate(s: unknown): s is string {
   return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));

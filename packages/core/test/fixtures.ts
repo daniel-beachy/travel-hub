@@ -36,6 +36,6 @@ export async function setup() {
   const tools = fakeTools(state);
   const pushes: { title: string; message: string }[] = [];
   const notifier: Notifier = { send: async (p) => void pushes.push(p) };
-  const deps: Deps = { db, now: () => new Date(t), tools, notifier, sleep: async () => {} };
+  const deps: Deps = { db, now: () => new Date(t), timeZone: "UTC", tools, notifier, sleep: async () => {} };
   return { deps, state, tools, pushes, advance: (h: number) => (t += h * 3600_000) };
 }

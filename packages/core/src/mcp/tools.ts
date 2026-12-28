@@ -17,7 +17,7 @@ import { answerQuestion, askQuestion, FINDING_KINDS, FINDING_STATUSES, finishRun
 import { BOOKING_KINDS, type BookingInput, listBookings, paidCents, saveBooking, tripPlan } from "../bookings.ts";
 import { changesSince } from "../changes.ts";
 import { type CheckRun, checkAndNotify } from "../check.ts";
-import { isDate, shortDate } from "../dates.ts";
+import { isDate, shortDate, today } from "../dates.ts";
 import { type DealRating, rateDeal } from "../deals.ts";
 import { type Deps, NAMESPACE } from "../deps.ts";
 import { agencyContext, hubHealth } from "../desk.ts";
@@ -680,6 +680,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
         deps.db,
         { id_or_slug: str(args, "trip"), name: str(args, "name"), status: str(args, "status") as TripStatus | undefined, notes: str(args, "notes"), spec: args.spec },
         deps.now(),
+        deps.timeZone,
       );
       return {
         trip: { id: trip.id, slug: trip.slug, name: trip.name, status: trip.status },
@@ -757,7 +758,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
           if (args.refundable_note !== undefined) next.refundable_note = str(args, "refundable_note");
           return { ...s, hotels: { ...(s.hotels ?? {}), [key]: next } };
         });
-        const saved = await saveTrip(deps.db, { id_or_slug: trip.id, spec: { ...trip.spec, stays } }, deps.now());
+        const saved = await saveTrip(deps.db, { id_or_slug: trip.id, spec: { ...trip.spec, stays } }, deps.now(), deps.timeZone);
         out.stay = stayId;
         out.trip_hotel = saved.trip.spec.stays.find((s) => s.id === stayId)?.hotels?.[key];
       }
@@ -814,8 +815,8 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
       const input: BookingInput & { id?: number } = {};
       for (const f of fields) if (args[f] !== undefined) (input as Record<string, unknown>)[f] = args[f];
       if (args.id !== undefined) input.id = int(args, "id", 0, 1, 1e9);
-      const booking = await saveBooking(deps.db, trip, input, deps.now());
-      const plan = tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), deps.now().toISOString().slice(0, 10));
+      const booking = await saveBooking(deps.db, trip, input, deps.now(), deps.timeZone);
+      const plan = tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), today(deps));
       return { booking, checks: plan.checks };
     },
   },
@@ -829,7 +830,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
     readOnly: true,
     async run({ deps }, args) {
       const trip = await getTrip(deps.db, str(args, "trip", true));
-      return { trip: { id: trip.id, slug: trip.slug, name: trip.name }, ...tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), deps.now().toISOString().slice(0, 10)) };
+      return { trip: { id: trip.id, slug: trip.slug, name: trip.name }, ...tripPlan(trip, await listBookings(deps.db, trip.id, { includeCancelled: true }), today(deps)) };
     },
   },
   {

@@ -38,7 +38,7 @@ describe("the demo's trips", () => {
   });
 
   it("have one being planned, with eight weeks of prices, deals, tiers and verdicts", async () => {
-    const o = await tripOverview({ db: db.driver, now }, world.trips.crete.id);
+    const o = await tripOverview({ db: db.driver, now, timeZone: "UTC" }, world.trips.crete.id);
     expect(o.trip.status).toBe("planning");
     expect(o.tiers.map((t) => [t.id, !!t.best])).toEqual([["pick", true], ["all_inclusive", true], ["breakfast", true], ["room_only", true]]);
     const [{ days }] = (await db.driver.all<{ days: number }>("SELECT julianday(max(observed_at)) - julianday(min(observed_at)) AS days FROM observations WHERE watch_id = ?", [o.legs[0]!.watch!.id])) as [{ days: number }];
@@ -55,7 +55,7 @@ describe("the demo's trips", () => {
   });
 
   it("have one booked, that fits together, with a guide", async () => {
-    const o = await tripOverview({ db: db.driver, now }, world.trips.north.id);
+    const o = await tripOverview({ db: db.driver, now, timeZone: "UTC" }, world.trips.north.id);
     expect(o.trip.status).toBe("booked");
     expect(o.plan.checks.map((c) => c.text)).toEqual(["Free cancellation on Hotel Polar Teacup ends Sat Feb 22 (in 10 days)."]);
     expect(o.plan.uncounted).toBe(0);
@@ -63,7 +63,7 @@ describe("the demo's trips", () => {
   });
 
   it("have one finished, with nothing left to do", async () => {
-    const o = await tripOverview({ db: db.driver, now }, world.trips.breton.id);
+    const o = await tripOverview({ db: db.driver, now, timeZone: "UTC" }, world.trips.breton.id);
     expect(o.trip.status).toBe("done");
     expect(o.plan.checks).toEqual([]);
     expect(o.ranking.options[0]!.total_cents).toBeGreaterThan(0);
@@ -73,7 +73,7 @@ describe("the demo's trips", () => {
 
   /** The dollar amounts in a text. */
   const amounts = (text: string) => [...text.matchAll(/\$([\d,]+)/g)].map((m) => Number(m[1]!.replaceAll(",", "")) * 100);
-  const office = () => ({ db: db.driver, now, notebook: memoryNotebook(world.notebook) });
+  const office = () => ({ db: db.driver, now, timeZone: "UTC", notebook: memoryNotebook(world.notebook) });
 
   it("have a team that has been at work, with things for the owners to decide", async () => {
     const desk = await agencyDesk(office());

@@ -8,7 +8,7 @@ import { DealMark, dealWorthShowing, HotelLinks, HotelProfileView } from "../com
 import { ExternalIcon } from "../components/icons.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
 import { PlanTab, TeamTab, TierCards, useTeamCount } from "../components/TripTabs.tsx";
-import { nowMs } from "../lib/clock.ts";
+import { todayPlus } from "../lib/clock.ts";
 import { ago, clock, day, dayShort, daysIn, duration, money, plural, stopsLabel, tripRange } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
 
@@ -757,7 +757,7 @@ function StayTable({ stay, spec, trip }: { stay: TripOverview["stays"][number]; 
                 <span className="mb-1 block text-ink">
                   Booked: {stay.booking.title}, {dayShort(stay.booking.starts)}–{dayShort(stay.booking.ends ?? stay.booking.starts)}
                   {stay.booking.price_cents !== null ? ` for ${money(stay.booking.price_cents, stay.booking.currency)}` : ""}.{" "}
-                  {stay.booking.refundable_until && stay.booking.refundable_until >= new Date(nowMs()).toISOString().slice(0, 10)
+                  {stay.booking.refundable_until && stay.booking.refundable_until >= todayPlus()
                     ? `Until free cancellation ends ${dayShort(stay.booking.refundable_until)}, only a hotel that beats it on the same dates and meal plan sends an alert; the rest are tracked here.`
                     : "Prices are tracked here; no alerts."}
                 </span>

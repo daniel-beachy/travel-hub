@@ -1,7 +1,7 @@
 import { type WatchHealth, watchHealth } from "@travel-hub/watch";
 import { type AgentRun, type Finding, listFindings, listNotes, listQuestions, listRuns, type Question, type TeamNote, tripPicks, usageSummary } from "./agency.ts";
 import { type Booking, listBookings, tripPlan } from "./bookings.ts";
-import { daysBetween } from "./dates.ts";
+import { addDays, daysBetween, today } from "./dates.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { tripFolder } from "./notebook.ts";
 import { listTrips, type Trip, tripOwner } from "./trips.ts";
@@ -57,10 +57,10 @@ export interface DeskTrip {
 }
 
 /** The agency desk: what needs the owner, each trip's latest, deadlines, the team's week and health. */
-export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "notebook">) {
+export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "timeZone" | "notebook">) {
   const now = deps.now();
-  const today = now.toISOString().slice(0, 10);
-  const findings = await listFindings(deps.db, now, { limit: 300 });
+  const day = today(deps);
+  const findings = await listFindings(deps.db, now, { limit: 300, time_zone: deps.timeZone });
   const questions = await listQuestions(deps.db, { status: "open" });
   const trips = (await listTrips(deps.db)).filter((t) => t.status === "planning" || t.status === "booked");
   const runs = await listRuns(deps.db, { since: new Date(now.getTime() - 30 * 86400_000).toISOString(), limit: 500 });
@@ -91,7 +91,7 @@ export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "notebook">) {
       name: t.name,
       status: t.status,
       starts,
-      days_away: daysBetween(today, starts),
+      days_away: daysBetween(day, starts),
       best_total_cents: t.best_total_cents,
       open_findings: mine.length,
       open_questions: questions.filter((q) => q.trip_id === t.id).length,
@@ -102,16 +102,16 @@ export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "notebook">) {
   }
   deskTrips.sort((a, b) => a.starts.localeCompare(b.starts));
 
-  const horizon = new Date(now.getTime() + 45 * 86400_000).toISOString().slice(0, 10);
+  const horizon = addDays(day, 45);
   const deadlines = [
     ...findings.filter((f) => f.due_on && f.due_on <= horizon).map((f) => ({ date: f.due_on!, text: f.title, trip: f.trip_id ? (tripName.get(f.trip_id) ?? null) : null, finding_id: f.id })),
-    ...deskTrips.filter((t) => t.starts <= horizon && t.starts >= today).map((t) => ({ date: t.starts, text: `${t.name} starts`, trip: { slug: t.slug, name: t.name }, finding_id: null })),
+    ...deskTrips.filter((t) => t.starts <= horizon && t.starts >= day).map((t) => ({ date: t.starts, text: `${t.name} starts`, trip: { slug: t.slug, name: t.name }, finding_id: null })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
   const health = await hubHealth(deps);
   const notes = await listNotes(deps.db, { limit: 20 });
   return {
-    today,
+    today: day,
     needs,
     trips: deskTrips,
     deadlines,
@@ -124,8 +124,8 @@ export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "notebook">) {
 
 /** Everything one agent run needs in one call. */
 /** What's booked and what the fit check says, short enough for a run's context. */
-function planBrief(trip: Trip, bookings: Booking[], now: Date) {
-  const p = tripPlan(trip, bookings, now.toISOString().slice(0, 10));
+function planBrief(trip: Trip, bookings: Booking[], day: string) {
+  const p = tripPlan(trip, bookings, day);
   return {
     booked: p.bookings.map((b) => `${b.kind}: ${b.title}, ${b.starts}${b.ends ? ` to ${b.ends}` : ""}${b.refundable_until ? `, free cancellation through ${b.refundable_until}` : ""}`),
     checks: p.checks,
@@ -135,7 +135,7 @@ function planBrief(trip: Trip, bookings: Booking[], now: Date) {
 
 const workOf = (w: TripWork) => ({ work: w.work, work_reasons: w.reasons, last_full_run_at: w.last_full_run_at });
 
-export async function agencyContext(deps: Pick<Deps, "db" | "now" | "notebook">, trip: Trip | null) {
+export async function agencyContext(deps: Pick<Deps, "db" | "now" | "timeZone" | "notebook">, trip: Trip | null) {
   const now = deps.now();
   const trip_id = trip?.id;
   const runs = await listRuns(deps.db, { trip_id, limit: 10 });
@@ -155,12 +155,12 @@ export async function agencyContext(deps: Pick<Deps, "db" | "now" | "notebook">,
     notebook: folder && deps.notebook ? { folder: deps.notebook.where(folder), brief: `${deps.notebook.where(folder)}/brief.md`, journal: `${deps.notebook.where(folder)}/journal.md` } : null,
     last_run_by_role: lastBy,
     recent_runs: runs.map((r) => ({ id: r.id, role: r.role, started_at: r.started_at, status: r.status, summary: r.summary })),
-    open_findings: await listFindings(deps.db, now, { trip_id }),
+    open_findings: await listFindings(deps.db, now, { trip_id, time_zone: deps.timeZone }),
     open_questions: await listQuestions(deps.db, { trip_id, status: "open" }),
     answers_to_use: unused,
     notes_from_owner: notes,
     picks: trip ? await tripPicks(deps.db, trip.id) : [],
-    plan: trip ? planBrief(trip, await listBookings(deps.db, trip.id), now) : null,
+    plan: trip ? planBrief(trip, await listBookings(deps.db, trip.id), today(deps)) : null,
     health: watchIssues,
     usage_this_week: await usageSummary(deps.db, now),
   };

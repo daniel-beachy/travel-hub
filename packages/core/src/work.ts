@@ -2,7 +2,7 @@ import { type Alert, alertsSince, first, formatMoney, getSetting, InvalidInput, 
 import { listNotes, listQuestions, tripPicks } from "./agency.ts";
 import { beatsFor, quietBecauseBooked } from "./bookingAlerts.ts";
 import { bookedParts, listBookings } from "./bookings.ts";
-import { daysBetween } from "./dates.ts";
+import { daysBetween, today } from "./dates.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
 import { flightSeries } from "./providers/flights.ts";
 import { staySeries } from "./providers/stays.ts";
@@ -109,7 +109,7 @@ async function lastFullRun(db: SqlDriver, trip: Trip): Promise<FullRun | undefin
 }
 
 /** Alerts since then whose price still stands: a drop that's already gone isn't work. */
-async function standingAlerts(db: SqlDriver, trip: Trip, watches: Watch[], since: string, now: Date): Promise<string[]> {
+async function standingAlerts(db: SqlDriver, trip: Trip, watches: Watch[], since: string, now: Date, timeZone?: string): Promise<string[]> {
   const out: string[] = [];
   const alerts = (await alertsSince(db, since, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) })).filter((a) => !quietBecauseBooked(a.push_skipped));
   const booked = bookedParts(await listBookings(db, trip.id));
@@ -144,7 +144,7 @@ async function standingAlerts(db: SqlDriver, trip: Trip, watches: Watch[], since
     const stayId = w.owner_ref?.split("/stay:")[1];
     const booking = stayId ? booked.stays.get(stayId) : undefined;
     if (beats.length && booking) {
-      const still = new Set((await beatsFor(db, trip, w, booking, now)).map((b) => b.series));
+      const still = new Set((await beatsFor(db, trip, w, booking, now, timeZone)).map((b) => b.series));
       names("Beats your booking", beats.filter((a) => still.has(a.series!)));
     }
   }
@@ -188,10 +188,10 @@ async function moves(db: SqlDriver, trip: Trip, watches: Watch[], run: FullRun, 
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export async function tripWork(deps: Pick<Deps, "db" | "now">, trip: Trip, given?: WorkRules): Promise<TripWork> {
+export async function tripWork(deps: Pick<Deps, "db" | "now" | "timeZone">, trip: Trip, given?: WorkRules): Promise<TripWork> {
   const { db } = deps;
   const now = deps.now();
-  const today = now.toISOString().slice(0, 10);
+  const day = today(deps);
   const rules = given ?? (await getWorkRules(db));
   const run = await lastFullRun(db, trip);
   const open = trip.status === "planning" || trip.status === "booked";
@@ -212,7 +212,7 @@ export async function tripWork(deps: Pick<Deps, "db" | "now">, trip: Trip, given
     const booked = bookedParts(all);
     flights = watches.some((w) => w.kind === "flight" && !booked.legs.has(w.owner_ref?.split("/leg:")[1] ?? ""));
     if (run) {
-      reasons.push(...(await standingAlerts(db, trip, watches, run.started_at, now)));
+      reasons.push(...(await standingAlerts(db, trip, watches, run.started_at, now, deps.timeZone)));
       const changed = all.filter((b) => b.updated_at > run.started_at);
       if (changed.length) reasons.push(`${changed.length === 1 ? "A booking" : `${changed.length} bookings`} added or changed: ${changed.slice(0, 3).map((b) => b.title).join(", ")}`);
       reasons.push(...(await moves(db, trip, watches, run, rules)));
@@ -222,11 +222,11 @@ export async function tripWork(deps: Pick<Deps, "db" | "now">, trip: Trip, given
       ...(
         await db.all<{ title: string; due_on: string }>(
           "SELECT title, due_on FROM findings WHERE trip_id = ? AND due_on IS NOT NULL AND (status IN ('new', 'seen', 'accepted') OR (status = 'snoozed' AND snoozed_until <= ?))",
-          [trip.id, today],
+          [trip.id, day],
         )
       ).map((f) => ({ text: f.title, on: f.due_on })),
     ]
-      .map((d) => ({ ...d, left: daysBetween(today, d.on) }))
+      .map((d) => ({ ...d, left: daysBetween(day, d.on) }))
       .filter((d) => d.left >= 0 && d.left <= rules.deadline_days)
       .sort((a, b) => a.left - b.left);
     for (const d of due.slice(0, 3)) reasons.push(`Deadline ${d.left === 0 ? "today" : `in ${count(d.left, "day")}`}: ${d.text}`);
@@ -247,7 +247,7 @@ export async function tripWork(deps: Pick<Deps, "db" | "now">, trip: Trip, given
 }
 
 /** Every trip that isn't archived. */
-export async function allWork(deps: Pick<Deps, "db" | "now">): Promise<TripWork[]> {
+export async function allWork(deps: Pick<Deps, "db" | "now" | "timeZone">): Promise<TripWork[]> {
   const rules = await getWorkRules(deps.db);
   const out: TripWork[] = [];
   for (const t of await listTrips(deps.db)) out.push(await tripWork(deps, t, rules));

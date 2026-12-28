@@ -57,6 +57,7 @@ Money is integer cents. Dates are `YYYY-MM-DD`; times are ISO strings in UTC exc
 - `observations`: one price for one **series** of a watch at one time. A watch can track many series; for a flight watch a series is `SEA-LIS-2030-05-04`, for a stay watch `hotel-key|2030-05-04|2030-05-11`. Columns: `watch_id`, `check_id`, `series`, `observed_at`, `price_cents` (null when nothing is available), `currency`, `detail` JSON (the best option's facts), `url`.
 - `series`: the latest, lowest and highest price per (watch, series), kept current on every observation so lists are fast.
 - `series_targets` (2026-12-12): per-series tripwires: `watch_id`, `pattern` (an exact series or a `prefix*`), `target_cents`, `note`. An exact match beats the longest prefix, which beats the watch's own target.
+- **Today** is the owner's day, not the UTC one: `today(deps)` in `core/dates.ts` (the computer's time zone; tests and the demo set `deps.timeZone`), and `todayPlus()` in the dashboard. Timestamps stay in UTC.
 - `alerts`: `namespace`, `watch_id`, `series`, `kind` (`new_low`, `below_target`, `deal`, `trip_best`, `watch_error`, `agent_push`, later `summary`), `title`, `message`, `data` JSON, `created_at`, `notified_at`, `notify_error`, `push_skipped` (why it was recorded but deliberately not pushed), `dismissed_at`.
 - `settings`: key/value.
 

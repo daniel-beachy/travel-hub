@@ -255,7 +255,7 @@ export async function listBookings(db: SqlDriver, tripId: number, opts: { includ
 }
 
 /** Record a booking, or change one (pass id). Cancel one with status "cancelled"; it stays on record. */
-export async function saveBooking(db: SqlDriver, trip: Trip, input: BookingInput & { id?: number }, now: Date): Promise<Booking> {
+export async function saveBooking(db: SqlDriver, trip: Trip, input: BookingInput & { id?: number }, now: Date, timeZone?: string): Promise<Booking> {
   const ts = now.toISOString();
   if (input.id !== undefined) {
     const cur = await getBooking(db, input.id);
@@ -264,7 +264,7 @@ export async function saveBooking(db: SqlDriver, trip: Trip, input: BookingInput
     const { kind, status, starts, ends, ...data } = b;
     await db.run("UPDATE bookings SET kind = ?, status = ?, starts = ?, ends = ?, data = ?, updated_at = ? WHERE id = ?", [kind, status, starts, ends, JSON.stringify(data), ts, cur.id]);
     await rebaseTrip(db, trip, now);
-    await settleBookedWatches(db, trip, now);
+    await settleBookedWatches(db, trip, now, timeZone);
     return getBooking(db, cur.id);
   }
   const b = validateBooking(trip, input);
@@ -275,7 +275,7 @@ export async function saveBooking(db: SqlDriver, trip: Trip, input: BookingInput
   });
   // What was paid replaces the watched price in the trip's total: not a price that moved.
   await rebaseTrip(db, trip, now);
-  await settleBookedWatches(db, trip, now);
+  await settleBookedWatches(db, trip, now, timeZone);
   return saved;
 }
 
