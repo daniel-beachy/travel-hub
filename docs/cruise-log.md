@@ -26,6 +26,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 05:06 UTC | lock | T6
 2026-12-28 05:13 UTC | done | T6 | The demo is live at https://daniel-beachy.github.io/travel-hub/ and in the README; every push to main republishes it. Every page looked at in full-page screenshots at 1440 and 1024 px, each in light or dark at each width, not all four mixes; most at 375 px. Fixed: a watch that stopped over 90 days ago said "No prices yet" above its own prices (with a test), chart labels that grew with the screen and rounded $1,474 to $1.5K, wording for trips where everything is booked, cramped date columns, a lone fourth tier card, paused watches listed first. Live link opened at 1440 and 375 px, deep links too. Not tried on a real phone, Safari or Firefox. Subagents: none
 2026-12-28 05:13 UTC | lock | B5
+2026-12-28 05:13 UTC | done | B5 | "Land by" now refuses landings between midnight and 05:00 and lets a red-eye through; the rule is in the save_trip description. The test failed on the old code. A limit that is itself between midnight and 05:00 now lets nothing land that night. Not checked: CI after the push. Subagents: none
+2026-12-28 05:13 UTC | lock | B6
 
 ## For the owner
 
