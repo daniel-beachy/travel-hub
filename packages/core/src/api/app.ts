@@ -8,7 +8,7 @@ import { type Deps, NAMESPACE } from "../deps.ts";
 import { agencyDesk, hubHealth } from "../desk.ts";
 import { tripGuide } from "../guide.ts";
 import { setHotelFeedback, type Verdict } from "../hotels.ts";
-import { assetType, notebookFile, tripFolder, tripNotebook } from "../notebook.ts";
+import { assetType, notebookFile, safeFolder, tripFolder, tripNotebook } from "../notebook.ts";
 import { tripOverview } from "../overview.ts";
 import { pageState } from "../pages.ts";
 import type { RankOptions } from "../ranking.ts";
@@ -151,7 +151,7 @@ export function createApp(deps: AppDeps) {
   app.get("/trips/:id/presentation/:dir/*", async (c) => {
     const trip = await getTrip(deps.db, c.req.param("id"));
     const dir = c.req.param("dir");
-    if (!/^[\w.-]+$/.test(dir) || dir.startsWith(".")) throw new InvalidInput("Bad folder name");
+    if (!safeFolder(dir)) throw new InvalidInput("Bad folder name");
     const prefix = `/presentation/${encodeURIComponent(dir)}/`;
     const at = c.req.path.indexOf(prefix);
     const rest = at >= 0 ? decodeURIComponent(c.req.path.slice(at + prefix.length)) : "";

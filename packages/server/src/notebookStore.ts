@@ -25,7 +25,7 @@ const MAX_ASSET = 50 * 1024 * 1024;
 export function fsNotebookStore(root: string): NotebookStore {
   const inside = (folder: string, path = "") => {
     if (!/^[\w.-]+$/.test(folder) || folder.startsWith(".")) throw new Error("Bad folder name");
-    if (path && (path.includes("..") || path.startsWith("/"))) throw new Error("Bad path");
+    if (path && (path.startsWith("/") || path.split(/[/\\]/).includes(".."))) throw new Error("Bad path");
     return join(root, folder, path);
   };
   return {

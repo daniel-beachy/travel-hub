@@ -69,7 +69,11 @@ export interface Notebook {
   other: NotebookFile[];
 }
 
-const SAFE = /^(?!.*\.\.)[\w.-]+(\/[\w.-]+)?$/;
+/** A file in the trip's folder or one folder down, by any name that isn't hidden and has no slash, backslash or control character. */
+const SAFE = /^(?!\.)[^/\\\p{Cc}]+(\/(?!\.)[^/\\\p{Cc}]+)?$/u;
+
+/** Can this be a folder in the trip's folder? The same rule, for one name. */
+export const safeFolder = (name: string): boolean => SAFE.test(name) && !name.includes("/");
 
 export function safePath(path: string): string {
   if (!SAFE.test(path) || !/\.(md|html|json)$/.test(path)) throw new InvalidInput("Only .md, .html and .json files in the trip's folder can be read");
