@@ -13,6 +13,17 @@ export function money(cents: number | null | undefined, currency = "USD"): strin
   return f.format(Math.round(cents / 100));
 }
 
+/** Cents from a price someone typed ("450", "450.50", "$1,234.50"); null when it can't be read as one above zero. */
+export function parseDollars(text: string): number | null {
+  const m = /^\$?\s*(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (!m) return null;
+  const cents = Number(m[1]!.replaceAll(",", "")) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  return cents > 0 && Number.isSafeInteger(cents) ? cents : null;
+}
+
+/** A price as text for a field: "450" or "450.50". */
+export const dollarsText = (cents: number): string => (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100));
+
 /** $1.2K for tight spots. */
 export function moneyCompact(cents: number): string {
   const d = cents / 100;

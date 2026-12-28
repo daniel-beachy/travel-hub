@@ -192,6 +192,20 @@ await Promise.all([
     await p.getByRole("button", { name: "Resume this watch" }).waitFor({ timeout: 5000 });
     if ((await p.getByLabel("Target price in dollars").inputValue()) !== "900") throw new Error("the target wasn't kept");
   }),
+  walk("type a target with cents, then one that can't be read", `/watches/${watches.find((w) => w.active).id}`, async (p) => {
+    const field = p.getByLabel("Target price in dollars");
+    const save = p.getByRole("button", { name: "Save target" });
+    const saved = () => p.evaluate(async (id) => (await (await window.__demo(`/api/watches/${id}`)).json()).watch.target_cents, watches.find((w) => w.active).id);
+    await field.fill("450.50");
+    await save.click();
+    await p.waitForTimeout(300);
+    if ((await saved()) !== 45050) throw new Error(`450.50 was saved as ${await saved()}`);
+    if ((await field.inputValue()) !== "450.50") throw new Error("the field lost the cents");
+    await field.fill("abc");
+    await save.click();
+    await sees(p, "That isn't a price this can read");
+    if ((await saved()) !== 45050) throw new Error("a target that can't be read changed the saved one");
+  }),
   walk("change who's traveling", "/setup", async (p) => {
     await p.getByLabel("Who's traveling").fill("Maya, Theo, Juno");
     await p.getByRole("button", { name: "Save" }).click();
