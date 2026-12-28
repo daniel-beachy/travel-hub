@@ -75,14 +75,21 @@ function Row({ item: i, slug }: { item: ReadinessItem; slug: string }) {
           {i.detail} {i.action && !i.check && `${i.action}.`}
         </p>
         {i.sources.length > 0 && (
-          <p className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]">
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]">
             {i.sources.map((s) => (
-              <a key={s.url} className="tap inline-flex items-center gap-0.5 text-accent hover:underline" href={s.url} target="_blank" rel="noreferrer">
-                {s.label}
-                {s.checked_on && <span className="text-muted no-underline">, read {dayShort(s.checked_on)}, {s.checked_on.slice(0, 4)}</span>} <ExternalIcon />
-              </a>
+              <li key={s.url}>
+                <a className="tap text-accent hover:underline [&_svg]:inline" href={s.url} target="_blank" rel="noreferrer">
+                  {s.label} <ExternalIcon />
+                </a>
+                {s.checked_on && (
+                  <span className="text-muted">
+                    {" "}
+                    read {dayShort(s.checked_on)}, {s.checked_on.slice(0, 4)}
+                  </span>
+                )}
+              </li>
             ))}
-          </p>
+          </ul>
         )}
         {i.answer && (
           <p className="text-[12.5px] text-muted">

@@ -264,7 +264,7 @@ function drafts(trip: Trip, all: Booking[], f: ReadinessFacts): { items: Draft[]
     detail: [
       "To cover existing medical conditions, insurers usually want it bought within 14 to 21 days of the first payment.",
       closes ? (closes >= f.today ? `The first booking was recorded on ${shortDate(paid!)}, so decide by ${shortDate(closes)}.` : `14 days from the first booking was ${shortDate(closes)}. Other cover can still be bought.`) : "That starts with the first booking.",
-      isFresh(INSURANCE.source.checked_on, f.today) ? "" : "That was read over six months ago, so check the insurer's own terms.",
+      isFresh(INSURANCE.source.checked_on, f.today) ? "" : "This advice was read over six months ago, so check the insurer's own terms.",
     ].filter(Boolean).join(" "),
     who: group,
     due_on: closes,
@@ -329,7 +329,8 @@ function drafts(trip: Trip, all: Booking[], f: ReadinessFacts): { items: Draft[]
   // ---- clocks ----
   const home = airportPlace(legs[0]!.from[0]!)?.zone;
   if (home) {
-    const facts: string[] = [];
+    /** What to say about the time difference, and the places it's true of. */
+    const facts = new Map<string, string[]>();
     const changes: { date: string; text: string }[] = [];
     let same = true;
     const turn = (m: number) => `${m > 0 ? "forward" : "back"} ${Math.abs(m) === 60 ? "an hour" : `${Math.abs(m)} minutes`}`;
@@ -347,7 +348,8 @@ function drafts(trip: Trip, all: Booking[], f: ReadinessFacts): { items: Draft[]
       const until = next?.leaves_by ?? l.lands_by;
       const gap = (d: string) => utcOffset(zone, d) - utcOffset(home, d);
       if (gap(l.lands) !== 0 || gap(until) !== 0) same = false;
-      facts.push(`${label} is ${ahead(gap(l.lands))}${gap(until) === gap(l.lands) ? "" : `, and ${ahead(gap(until))} by ${shortDate(until)}`}.`);
+      const said = `${ahead(gap(l.lands))}${gap(until) === gap(l.lands) ? "" : `, and ${ahead(gap(until))} by ${shortDate(until)}`}.`;
+      facts.set(said, [...(facts.get(said) ?? []), label]);
       for (const c of clockChanges(zone, l.lands, until)) changes.push({ date: c.date, text: `In ${label}, clocks go ${turn(c.minutes)} on ${shortDate(c.date)}.` });
     });
     const away = clockChanges(home, legs[0]!.leaves_by, legs.at(-1)!.leaves_by).map((c) => `Clocks at home go ${turn(c.minutes)} on ${shortDate(c.date)}, while you're away.`);
@@ -356,7 +358,7 @@ function drafts(trip: Trip, all: Booking[], f: ReadinessFacts): { items: Draft[]
       key: "clock",
       kind: "clock",
       title: changes.length ? `Clocks change on ${list([...new Set(changes.map((c) => shortDate(c.date)))])}` : same ? "Same time as home" : "Time zones",
-      detail: [...changes.map((c) => c.text), ...facts, ...away].join(" "),
+      detail: [...changes.map((c) => c.text), ...[...facts].map(([said, where]) => `${list([...new Set(where)])} ${new Set(where).size > 1 ? "are" : "is"} ${said}`), ...away].join(" "),
       who: group,
       due_on: changes[0] ? addDays(changes[0].date, -1) : null,
       facts: changes.length ? undefined : same && !away.length ? "not_needed" : "ok",
@@ -380,10 +382,13 @@ function settled(d: Draft, a: ReadinessAnswer | undefined, day: string): "ok" | 
 export function tripReadiness(trip: Trip, bookings: Booking[], f: ReadinessFacts): Readiness {
   if (trip.status !== "planning" && trip.status !== "booked") return { items: [], flights: [], open: 0 };
   const { items: found, abroad } = drafts(trip, bookings, f);
+  // A trip saved at short notice isn't overdue on its first day.
+  const born = dayAt(new Date(trip.created_at), f.timeZone);
   const items = found.map((d): ReadinessItem => {
     const a = f.answers.get(d.key);
     const status = settled(d, a, f.today) ?? "open";
-    const left = d.due_on ? daysBetween(f.today, d.due_on) : null;
+    const due = d.due_on && d.due_on < born ? born : d.due_on;
+    const left = due ? daysBetween(f.today, due) : null;
     return {
       key: d.key,
       kind: d.kind,
@@ -394,10 +399,10 @@ export function tripReadiness(trip: Trip, bookings: Booking[], f: ReadinessFacts
       waits: status === "open" && !!d.waits,
       check: status === "open" ? (d.check ?? null) : null,
       action: status === "open" && !d.waits ? d.action : null,
-      due_on: d.due_on,
+      due_on: due,
       days_left: left,
       soon: status === "open" && left !== null && left <= READY_SOON_DAYS,
-      sources: d.sources ?? [],
+      sources: (d.sources ?? []).filter((s) => status === "open" || s !== RENEWAL),
       answer: status !== "open" && !(d.facts && !d.check) && a ? { by: a.by, at: a.at, note: a.note } : null,
     };
   });
@@ -503,7 +508,7 @@ export async function syncReadinessFindings(deps: ReadyDeps, trip: Trip): Promis
   for (const [key, i] of due) {
     const cur = rows.find((r) => r.key === key);
     const title = i.title;
-    const action = i.check ? `${i.check} Read it first. ${i.kind === "passport" ? i.action : ""}`.trim() : i.action;
+    const action = i.check ? `${i.check} Read the official page first${i.kind === "passport" ? `. ${i.action}` : ""}` : i.action;
     const priority = i.kind === "passport" || i.days_left! <= 3 ? "high" : "normal";
     // Nothing new to say: leave it as it is, whatever the owner did with it.
     if (cur && cur.status !== "done" && cur.title === title && cur.action === action && cur.due_on === i.due_on && cur.detail === i.detail && cur.priority === priority) continue;

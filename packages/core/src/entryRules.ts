@@ -74,16 +74,17 @@ export const ENTRY_RULES: EntryRule[] = [
     checked_on: "2026-12-28",
   },
   {
-    // "U.S. citizens are exempt from the eTA requirement and must carry proper identification such as a valid U.S. passport."
+    // "U.S. citizens are exempt from the eTA requirement and must carry proper identification such as a valid U.S. passport." The
+    // second page says a passport must be valid and names no number of months.
     area: "CA",
     passport: "US",
     passport_months: 0,
     counted_from: "departure",
     entry: "none",
     entry_name: null,
-    detail: "U.S. citizens need neither a visa nor an eTA, only a valid passport. The page asks for no extra months on it.",
+    detail: "U.S. citizens need neither a visa nor an eTA, only a valid passport. The pages name no extra months.",
     max_days: null,
-    sources: [{ label: "Canada.ca: who needs an eTA", url: "https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/eta/eligibility.html" }],
+    sources: [{ label: "Canada.ca: who needs an eTA", url: "https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/eta/eligibility.html" }, { label: "Canada.ca: what you need to enter", url: "https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/entry-requirements-country.html" }],
     checked_on: "2026-12-28",
   },
 ];

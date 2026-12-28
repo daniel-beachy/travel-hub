@@ -259,6 +259,22 @@ describe("what the bookings settle", () => {
   });
 });
 
+describe("a trip saved at short notice", () => {
+  it("is due on its first day, not weeks overdue", async () => {
+    const h = await hub("2027-03-20");
+    expect(get(await h.ready(), "passport:Ana")).toMatchObject({ due_on: "2027-03-20", days_left: 0 });
+    h.move("2027-03-23");
+    expect(get(await h.ready(), "passport:Ana").days_left).toBe(-3);
+  });
+
+  it("says in the finding what to read first when there's no rule", async () => {
+    const h = await hub("2027-03-20", roundTrip("BOS", "LIM", "2027-04-10", "2027-04-20"));
+    await checkAndNotify(h.deps);
+    const f = (await listFindings(h.deps.db, h.deps.now())).find((x) => x.key.endsWith("entry:PE"))!;
+    expect(f.action).toBe("The hub has no rule for Peru yet. Read the official page first");
+  });
+});
+
 describe("an item due soon", () => {
   const open = async (h: Awaited<ReturnType<typeof hub>>) => (await listFindings(h.deps.db, h.deps.now(), { trip_id: h.trip.id })).filter((f) => f.key.startsWith("readiness:"));
 
