@@ -5,7 +5,7 @@ import { api, type SeriesView, type Watch } from "../api.ts";
 import { CheckNowButton } from "../components/CheckNow.tsx";
 import { LineChart } from "../components/LineChart.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
-import { ago, moment, money } from "../lib/format.ts";
+import { ago, dollarsText, moment, money, parseDollars } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
 
 export function WatchPage() {
@@ -17,7 +17,7 @@ export function WatchPage() {
   const [target, setTarget] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
-    setTarget(data?.watch.target_cents ? String(Math.round(data.watch.target_cents / 100)) : "");
+    setTarget(data?.watch.target_cents ? dollarsText(data.watch.target_cents) : "");
   }, [data?.watch.target_cents]);
 
   const history = useGet<{ history: { observed_at: string; price_cents: number | null }[] }>(selected ? `/api/watches/${id}/history?series=${encodeURIComponent(selected)}` : null);
@@ -40,6 +40,12 @@ export function WatchPage() {
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  function saveTarget() {
+    const cents = target.trim() ? parseDollars(target) : null;
+    if (target.trim() && cents === null) setSaveError("That isn't a price this can read. Type it like 450 or 450.50.");
+    else void patch({ target_cents: cents });
   }
 
   return (
@@ -149,16 +155,17 @@ export function WatchPage() {
                 <span className="field flex items-center gap-1">
                   $
                   <input
-                    inputMode="numeric"
+                    inputMode="decimal"
                     className="w-24 bg-transparent outline-none"
                     value={target}
                     placeholder="none"
-                    onChange={(e) => setTarget(e.target.value.replace(/[^0-9]/g, ""))}
+                    onChange={(e) => setTarget(e.target.value)}
+                    aria-invalid={saveError !== null}
                     aria-label="Target price in dollars"
                   />
                 </span>
-                <button type="button" className="btn" onClick={() => patch({ target_cents: target ? Number(target) * 100 : null })}>
-                  {target ? "Save target" : "Clear target"}
+                <button type="button" className="btn" onClick={saveTarget}>
+                  {target.trim() ? "Save target" : "Clear target"}
                 </button>
               </span>
             </label>
@@ -169,7 +176,11 @@ export function WatchPage() {
             ) : (
               <p className="text-[12.5px] text-muted sm:pb-1.5">Off: its trip is booked, done or archived, or no longer has this part.</p>
             )}
-            {saveError && <span className="text-[12px] text-alert">{saveError}</span>}
+            {saveError && (
+              <span role="alert" className="text-[12px] text-alert sm:pb-1.5">
+                {saveError}
+              </span>
+            )}
           </div>
         </Card>
       </div>
