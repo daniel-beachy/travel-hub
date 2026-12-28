@@ -34,16 +34,16 @@ describe("rules", () => {
   });
 
   it("fires below_target only on the crossing", () => {
-    const before = { low_cents: 60000, last_price_cents: 60000, observations: 3 };
+    const before = { low_cents: 60000, last_price_cents: 60000, priced: 3, low_alerted_cents: 60000 };
     expect(evaluateSeries(before, 49000, 50000, rule).map((h) => h.kind)).toEqual(["new_low", "below_target"]);
-    const already = { low_cents: 49000, last_price_cents: 49000, observations: 4, target_alerted_cents: 50000 };
+    const already = { low_cents: 49000, last_price_cents: 49000, priced: 4, low_alerted_cents: 49000, target_alerted_cents: 50000 };
     expect(evaluateSeries(already, 48900, 50000, rule)).toEqual([]);
   });
 });
 
-async function setup() {
+async function setup(upTo = WATCH_MIGRATIONS.length) {
   const db = memDb();
-  await migrate(db, WATCH_MIGRATIONS);
+  await migrate(db, WATCH_MIGRATIONS.slice(0, upTo));
   let t = Date.parse("2026-12-06T12:00:00Z");
   const now = () => new Date(t);
   const advance = (minutes: number) => {
@@ -125,10 +125,10 @@ describe("checks", () => {
   });
 
   /** One fare whose price each check comes from the list, and what alerts each check raised. */
-  async function fare(prices: (number | null)[]) {
+  async function fare(prices: (number | null)[], quietUntil = 0) {
     const { db, now, advance } = await setup();
     let i = 0;
-    const providers: ProviderRegistry = { flight: async () => ({ provider: "fake", quotes: [{ series: "HMA-BCH-2030-03-02", price_cents: prices[i++] ?? null, currency: "USD" }] }) };
+    const providers: ProviderRegistry = { flight: async () => ({ provider: "fake", quotes: [{ series: "HMA-BCH-2030-03-02", price_cents: prices[i] ?? null, currency: "USD", quiet: i++ < quietUntil }] }) };
     const w = await upsertWatch(db, { namespace: "travel", kind: "flight", label: "Out", params: {}, interval_minutes: 60 }, now());
     const check = async () => {
       const kinds = (await runChecks(db, providers, { now })).alerts.map((a) => a.kind);
@@ -137,6 +137,54 @@ describe("checks", () => {
     };
     return { db, now, w, check };
   }
+
+  it("counts a slow slide as a new low once it adds up", async () => {
+    const steps = [60000, 60000, 60000, ...Array.from({ length: 19 }, (_, k) => 60000 - 1200 * (k + 1))];
+    const { db, check } = await fare(steps);
+    const hits: number[] = [];
+    for (const price of steps) if ((await check()).includes("new_low")) hits.push(price);
+    // $12 a check, $15 and 3% to alert: every second step, each measured from the last one that alerted.
+    expect(hits).toEqual([57600, 55200, 52800, 50400, 48000, 45600, 43200, 40800, 38400]);
+    expect((await listAlerts(db)).at(-1)!.message).toBe("$576 (was $600)");
+  });
+
+  it("doesn't call a price a new low when a lower one was seen without an alert", async () => {
+    const { db, w, check } = await fare([60000, 60000, 60000, 58500, 60000, 58600]);
+    for (let k = 0; k < 5; k++) expect(await check()).toEqual([]);
+    await db.run("UPDATE watches SET min_drop_cents = 100, min_drop_pct = 0.1 WHERE id = ?", [w.id]);
+    expect(await check()).toEqual([]); // $586 is $14 under the baseline, but $585 has been seen
+  });
+
+  it("takes a baseline from three prices, not from checks that found none", async () => {
+    const { check } = await fare([90000, null, null, 60000, 59000, 40000]);
+    const kinds: string[][] = [];
+    for (let k = 0; k < 6; k++) kinds.push(await check());
+    expect(kinds).toEqual([[], [], [], [], [], ["new_low"]]);
+  });
+
+  it("takes over prices recorded before lows were tracked this way, without an alert", async () => {
+    const { db, now, advance } = await setup(WATCH_MIGRATIONS.findIndex((m) => m.id === "watch:0009_low_alerted"));
+    let price = 39000;
+    const providers: ProviderRegistry = { flight: async () => ({ provider: "fake", quotes: [{ series: "S", price_cents: price, currency: "USD" }, { series: "NEW", price_cents: price, currency: "USD" }] }) };
+    await db.run("INSERT INTO watches (id, namespace, kind, label, params, interval_minutes, created_at, updated_at) VALUES (1, 'travel', 'flight', 'Out', '{}', 60, '2026-12-01', '2026-12-01')");
+    // S fell from $600 to $390 over three prices; NEW has one price and two checks that found none.
+    for (const [series, prices] of [["S", [60000, 45000, 39000]], ["NEW", [60000, null, null]]] as const) {
+      for (const p of prices) await db.run("INSERT INTO observations (watch_id, series, observed_at, price_cents, currency) VALUES (1, ?, '2026-12-01', ?, 'USD')", [series, p]);
+      const low = Math.min(...prices.filter((p) => p !== null));
+      await db.run("INSERT INTO series (watch_id, series, currency, first_seen_at, last_seen_at, last_price_cents, low_cents, observations) VALUES (1, ?, 'USD', '2026-12-01', '2026-12-01', ?, ?, 3)", [series, prices[2], low]);
+    }
+    await migrate(db, WATCH_MIGRATIONS);
+    expect((await runChecks(db, providers, { now })).alerts).toEqual([]);
+    advance(60);
+    price = 30000;
+    expect((await runChecks(db, providers, { now })).alerts.map((a) => [a.series, a.message])).toEqual([["S", "$300 (was $390)"]]);
+  });
+
+  it("measures a hotel that joins the shortlist from what it costs then", async () => {
+    const { check } = await fare([60000, 60000, 60000, 45000, 45000, 45000, 43000], 5);
+    for (let k = 0; k < 6; k++) expect(await check()).toEqual([]);
+    expect(await check()).toEqual(["new_low"]);
+  });
 
   it("alerts once for a target set on a price that's already under it, and again for a new target", async () => {
     const { db, now, w, check } = await fare([60000, 60000, 60000, 60000, 60000]);

@@ -1,6 +1,6 @@
 import { addAlert } from "./alerts.ts";
 import { first, type SqlDriver } from "./driver.ts";
-import { evaluateSeries, formatMoney, type SeriesBefore, targetFor } from "./rules.ts";
+import { evaluateSeries, formatMoney, nextLowAlerted, type SeriesBefore, targetFor } from "./rules.ts";
 import { type Alert, DEFAULT_DROP, type DropRule, type Quote, type Watch } from "./types.ts";
 import { listSeriesTargets } from "./watches.ts";
 
@@ -46,7 +46,7 @@ export async function recordQuotes(
     for (const q of run.quotes) {
       const before = await first<SeriesBefore & { label: string | null }>(
         db,
-        "SELECT low_cents, last_price_cents, observations, target_alerted_cents, label FROM series WHERE watch_id = ? AND series = ?",
+        "SELECT low_cents, last_price_cents, priced, low_alerted_cents, target_alerted_cents, label FROM series WHERE watch_id = ? AND series = ?",
         [watch.id, q.series],
       );
       const detail = q.detail === undefined ? null : JSON.stringify(q.detail);
@@ -61,8 +61,8 @@ export async function recordQuotes(
         q.url ?? null,
       ]);
       await db.run(
-        `INSERT INTO series (watch_id, series, label, currency, first_seen_at, last_seen_at, last_price_cents, last_detail, last_url, low_cents, low_at, high_cents, observations)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        `INSERT INTO series (watch_id, series, label, currency, first_seen_at, last_seen_at, last_price_cents, last_detail, last_url, low_cents, low_at, high_cents, observations, priced)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
          ON CONFLICT(watch_id, series) DO UPDATE SET
            label = COALESCE(excluded.label, series.label),
            currency = excluded.currency,
@@ -73,7 +73,8 @@ export async function recordQuotes(
            low_at = CASE WHEN excluded.low_cents IS NOT NULL AND (series.low_cents IS NULL OR excluded.low_cents < series.low_cents) THEN excluded.low_at ELSE series.low_at END,
            low_cents = CASE WHEN excluded.low_cents IS NOT NULL AND (series.low_cents IS NULL OR excluded.low_cents < series.low_cents) THEN excluded.low_cents ELSE series.low_cents END,
            high_cents = CASE WHEN excluded.high_cents IS NOT NULL AND (series.high_cents IS NULL OR excluded.high_cents > series.high_cents) THEN excluded.high_cents ELSE series.high_cents END,
-           observations = series.observations + 1`,
+           observations = series.observations + 1,
+           priced = series.priced + excluded.priced`,
         [
           watch.id,
           q.series,
@@ -87,12 +88,15 @@ export async function recordQuotes(
           q.price_cents,
           q.price_cents === null ? null : ts,
           q.price_cents,
+          q.price_cents === null ? 0 : 1,
         ],
       );
       const label = q.label ?? before?.label ?? q.series;
       const target = targetFor(q.series, targets, watch.target_cents);
       // A quiet series (a hotel off the shortlist) still trips a target set on it specifically.
       const hits = evaluateSeries(before, q.price_cents, target?.target_cents ?? null, rule).filter((h) => !q.quiet || (h.kind === "below_target" && target?.series_specific));
+      const low = nextLowAlerted(before, q.price_cents, { alerted: hits.some((h) => h.kind === "new_low"), quiet: !!q.quiet, rule });
+      if (low !== (before?.low_alerted_cents ?? null)) await db.run("UPDATE series SET low_alerted_cents = ? WHERE watch_id = ? AND series = ?", [low, watch.id, q.series]);
       const reached = hits.find((h) => h.kind === "below_target");
       if (reached) await setAlerted(db, watch.id, q.series, reached.target_cents, reached.price_cents);
       // Only a real price above the target makes it ready to alert again; a check that found none says nothing.

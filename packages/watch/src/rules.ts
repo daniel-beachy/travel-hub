@@ -10,7 +10,13 @@ export function isMeaningfulDrop(previous: number, next: number, rule: DropRule)
 export interface SeriesBefore {
   low_cents: number | null;
   last_price_cents: number | null;
-  observations: number;
+  /** How many checks found a price. */
+  priced: number;
+  /**
+   * The low the next one is measured from: the one last alerted, or the baseline's. A price that falls a little at
+   * each check would otherwise take its own low down with it and never alert.
+   */
+  low_alerted_cents: number | null;
   /** The target this series last alerted for; forgotten once a real price is above the target. */
   target_alerted_cents?: number | null;
 }
@@ -36,17 +42,32 @@ export function targetFor(series: string, targets: { pattern: string; target_cen
 /**
  * Which rules a new price trips for one series. A series' first prices
  * (rule.min_history, default 3) never alert as a new low: they are its baseline.
+ * Checks that found no price don't count toward it.
  * A target alerts once while the price stays under it, however it got there.
  */
 export function evaluateSeries(before: SeriesBefore | undefined, price: number | null, target: number | null, rule: DropRule): RuleHit[] {
   if (price === null) return [];
   const hits: RuleHit[] = [];
-  const minHistory = Math.max(1, rule.min_history ?? MIN_HISTORY_FOR_LOW);
-  if (before && before.observations >= minHistory && before.low_cents !== null && isMeaningfulDrop(before.low_cents, price, rule)) {
-    hits.push({ kind: "new_low", previous_low_cents: before.low_cents, price_cents: price });
+  const from = before?.low_alerted_cents ?? before?.low_cents ?? null;
+  if (before && before.priced >= baselineOf(rule) && from !== null && price < before.low_cents! && isMeaningfulDrop(from, price, rule)) {
+    hits.push({ kind: "new_low", previous_low_cents: from, price_cents: price });
   }
   if (target !== null && price <= target && before?.target_alerted_cents !== target) hits.push({ kind: "below_target", target_cents: target, price_cents: price });
   return hits;
+}
+
+const baselineOf = (rule: DropRule) => Math.max(1, rule.min_history ?? MIN_HISTORY_FOR_LOW);
+
+/**
+ * The low to measure the next one from, after recording `price`: this one if it alerted, else the same as before.
+ * While the series is still settling its baseline, or is quiet and can't alert, it follows the low.
+ */
+export function nextLowAlerted(before: SeriesBefore | undefined, price: number | null, opts: { alerted: boolean; quiet: boolean; rule: DropRule }): number | null {
+  if (price === null) return before?.low_alerted_cents ?? null;
+  if (opts.alerted) return price;
+  const low = Math.min(price, before?.low_cents ?? price);
+  if (opts.quiet || !before || before.priced < baselineOf(opts.rule)) return low;
+  return before.low_alerted_cents ?? low;
 }
 
 export function formatMoney(cents: number, currency = "USD"): string {
