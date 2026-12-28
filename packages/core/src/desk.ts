@@ -1,5 +1,5 @@
 import { type WatchHealth, watchHealth } from "@travel-hub/watch";
-import { type AgentRun, type Finding, listFindings, listNotes, listQuestions, listRuns, type Question, type TeamNote, tripPicks, usageSummary } from "./agency.ts";
+import { type AgentRun, type Finding, lastRunByRole, listFindings, listNotes, listQuestions, listRuns, tripPicks, usageSummary } from "./agency.ts";
 import { type Booking, listBookings, tripPlan } from "./bookings.ts";
 import { addDays, daysBetween, today } from "./dates.ts";
 import { type Deps, NAMESPACE } from "./deps.ts";
@@ -141,26 +141,25 @@ export async function agencyContext(deps: Pick<Deps, "db" | "now" | "timeZone" |
   const now = deps.now();
   const trip_id = trip?.id;
   const runs = await listRuns(deps.db, { trip_id, limit: 10 });
-  const lastBy: Record<string, string> = {};
-  for (const r of runs) if (!lastBy[r.role] && r.status !== "running") lastBy[r.role] = r.started_at;
   const folder = trip && deps.notebook ? await tripFolder(deps.notebook, trip) : null;
   const health = await hubHealth(deps);
   const watchIssues = health.watches
     .filter((w) => (w.level === "bad" || w.level === "warn") && (!trip || w.watch.owner_ref?.startsWith(tripOwner(trip.id))))
     .map((w) => ({ watch_id: w.watch.id, label: w.watch.label, level: w.level, reasons: w.reasons }));
-  const notes: TeamNote[] = await listNotes(deps.db, { trip_id, unhandled: true });
-  const unused: Question[] = await listQuestions(deps.db, { trip_id, status: "unused" });
+  // For a trip, also what's about no trip in particular ("keep hotels under $200"), marked as general.
+  const about = { trip_id, general: true };
+  const mark = <T extends { trip_id: number | null }>(items: T[]): (T & { general?: true })[] => items.map((x) => (trip && x.trip_id === null ? { ...x, general: true } : x));
   return {
     now: now.toISOString(),
     trip: trip ? { id: trip.id, slug: trip.slug, name: trip.name, status: trip.status, starts: trip.spec.legs[0]!.dates.from, best_total_cents: trip.best_total_cents, ...workOf(await tripWork(deps, trip)) } : null,
     trips: trip ? undefined : (await allWork(deps)).map((w) => ({ ...w.trip, ...workOf(w) })),
     notebook: folder && deps.notebook ? { folder: deps.notebook.where(folder), brief: `${deps.notebook.where(folder)}/brief.md`, journal: `${deps.notebook.where(folder)}/journal.md` } : null,
-    last_run_by_role: lastBy,
+    last_run_by_role: await lastRunByRole(deps.db, trip_id),
     recent_runs: runs.map((r) => ({ id: r.id, role: r.role, started_at: r.started_at, status: r.status, summary: r.summary })),
-    open_findings: await listFindings(deps.db, now, { trip_id, time_zone: deps.timeZone }),
-    open_questions: await listQuestions(deps.db, { trip_id, status: "open" }),
-    answers_to_use: unused,
-    notes_from_owner: notes,
+    open_findings: mark(await listFindings(deps.db, now, { ...about, time_zone: deps.timeZone })),
+    open_questions: mark(await listQuestions(deps.db, { ...about, status: "open" })),
+    answers_to_use: mark(await listQuestions(deps.db, { ...about, status: "unused" })),
+    notes_from_owner: mark(await listNotes(deps.db, { ...about, unhandled: true })),
     picks: trip ? await tripPicks(deps.db, trip.id) : [],
     plan: trip ? planBrief(trip, await listBookings(deps.db, trip.id), today(deps)) : null,
     health: watchIssues,
