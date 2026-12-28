@@ -59,6 +59,7 @@ export function createApp(deps: AppDeps) {
         legs: t.spec.legs,
         stays: t.spec.stays.map((s) => ({ id: s.id, label: s.label })),
         travelers: t.spec.travelers,
+        currency: t.spec.currency,
         best_total_cents: t.best_total_cents,
         best_at: t.best_at,
         last_checked_at: watches.reduce<string | null>((m, w) => (w.last_checked_at && (!m || w.last_checked_at > m) ? w.last_checked_at : m), null),
@@ -198,6 +199,7 @@ export function createApp(deps: AppDeps) {
       out.push({
         ...w,
         trip: trip ? { id: trip.id, slug: trip.slug, name: trip.name } : null,
+        currency: String(w.params.currency ?? "USD"),
         series_count: series.length,
         priced_count: priced.length,
         cheapest: cheapest ? { series: cheapest.series, label: cheapest.label, price_cents: cheapest.last_price_cents, low_cents: cheapest.low_cents } : null,

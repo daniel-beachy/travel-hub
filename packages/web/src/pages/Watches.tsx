@@ -41,8 +41,8 @@ export function Watches() {
                     {w.last_error && <div className="line-clamp-2 text-[12px] text-alert">Last check failed: {w.last_error}</div>}
                   </div>
                   <div className={w.kind === "page" ? "hidden" : "shrink-0 text-right"}>
-                    <div className="num text-[15px] font-semibold">{money(w.cheapest?.price_cents)}</div>
-                    <div className="text-[11.5px] text-muted">{w.target_cents ? `target ${money(w.target_cents)}` : w.kind === "stay" ? "whole stay" : "for all travelers"}</div>
+                    <div className="num text-[15px] font-semibold">{money(w.cheapest?.price_cents, w.currency)}</div>
+                    <div className="text-[11.5px] text-muted">{w.target_cents ? `target ${money(w.target_cents, w.currency)}` : w.kind === "stay" ? "whole stay" : "for all travelers"}</div>
                   </div>
                 </Link>
               </li>

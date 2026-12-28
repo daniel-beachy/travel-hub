@@ -1,7 +1,8 @@
 import type { Booking, HotelProfile, TripPlan, Verdict } from "@travel-hub/core";
 import { useState } from "react";
 import { api, docLink } from "../api.ts";
-import { clock, day, dayShort, money, plural } from "../lib/format.ts";
+import { clock, day, dayShort, plural } from "../lib/format.ts";
+import { useMoney } from "../lib/money.ts";
 import { useGet, useSend } from "../lib/hooks.ts";
 import { ExternalIcon } from "./icons.tsx";
 import { Card, Empty } from "./Shell.tsx";
@@ -22,6 +23,7 @@ const when = (s: string) => (s.length > 10 ? `${day(s)}, ${clock(s)}` : day(s));
 
 /** The trip's bookings: does it fit, each booking, and the trip day by day. */
 export function BookingsTab({ plan, slug }: { plan: TripPlan; slug: string }) {
+  const money = useMoney();
   const [showCancelled, setShowCancelled] = useState(false);
   const serious = plan.checks.filter((c) => c.level === "problem" || c.level === "warn");
   return (
@@ -130,6 +132,7 @@ function foldQuietDays(days: TripPlan["days"]): { d: TripPlan["days"][number]; u
 }
 
 function BookingRow({ b, deadline }: { b: Booking; deadline?: TripPlan["deadlines"][number] }) {
+  const money = useMoney();
   const facts = [
     b.provider,
     b.room,
