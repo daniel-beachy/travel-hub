@@ -73,6 +73,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 09:20 UTC | lock | T9
 2026-12-28 09:24 UTC | done | T9 | docs/drafts/activities.md, words only: an ideas shelf, days that code checks, data model, 11 rows of sources each tried from the cloud, three rough screens, six questions with suggested answers. Overpass (cut off, and a mirror overloaded), Wikimedia's live APIs (429) and Open-Meteo's forecast (daily limit) couldn't be used from the cloud; Wikivoyage's dump could, and was counted. About two pages. Subagents: none
 2026-12-28 09:24 UTC | lock | T10
+2026-12-28 09:26 UTC | done | T10 | docs/drafts/discovery.md, words only, with the same parts as T9: a long list made by code, Claude's eight with reasons, then real prices; every source tried from the cloud but Google's, since cloud runs make no live searches. Open-Meteo's five-year request hit the shared daily limit and Wikipedia's page views answered 429. About two pages. Subagents: none
 
 ## For the owner
 
@@ -96,3 +97,4 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 - **2026-12-28, T14:** agreeing to a proposed change makes the hub's lists follow it at once, but the file stays as it is until its owner edits it. The page shows the line to change.
 - **2026-12-28, T15:** a finding pushes by itself only on trips set to "Only what's urgent", since `all` and `important` had to stay as they were. The run instructions outside this repo may need a line: on such a trip, mark a finding `urgent` or use `send_push`, not both. A stay that beats a booking doesn't push there either; the early wake-up still starts a run for it. To change: `packages/core/src/urgent.ts`.
 - **2026-12-28, T9:** `docs/drafts/activities.md` waits for your answers to six questions. One is about the whole repo: it has no licence file, so others may read but not reuse it, and the free transit source wants an open-source licence. Nothing was added; suggested is MIT.
+- **2026-12-28, T10:** `docs/drafts/discovery.md` waits for your answers to six questions, each with a suggested one.
