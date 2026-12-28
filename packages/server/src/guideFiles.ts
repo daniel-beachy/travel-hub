@@ -39,13 +39,16 @@ export function writeGuide(path: string, html: string): boolean {
 
 export const guideFile = (dir: string, trip: Trip) => join(dir, `${trip.slug}.html`);
 
-/** Trips whose guide is kept up to date: something booked, and not over more than two days ago. */
-export async function guideTrips(deps: Pick<Deps, "db" | "now" | "timeZone">): Promise<Trip[]> {
+/**
+ * Trips whose guide is kept up to date: something booked, or a guide already in the folder (its only booking may
+ * have been cancelled since), and not over more than two days ago.
+ */
+export async function guideTrips(deps: Pick<Deps, "db" | "now" | "timeZone">, dir: string): Promise<Trip[]> {
   const cutoff = addDays(today(deps), -2);
   const out: Trip[] = [];
   for (const t of await listTrips(deps.db)) {
     if (t.status === "done" || t.spec.legs.at(-1)!.dates.to < cutoff) continue;
-    if ((await listBookings(deps.db, t.id)).length) out.push(t);
+    if (existsSync(guideFile(dir, t)) || (await listBookings(deps.db, t.id)).length) out.push(t);
   }
   return out;
 }
@@ -55,7 +58,7 @@ export async function syncGuides(deps: Pick<Deps, "db" | "now" | "timeZone" | "n
   const dir = await guideSyncDir(deps.db);
   if (!dir) return [];
   const written: string[] = [];
-  for (const t of await guideTrips(deps)) {
+  for (const t of await guideTrips(deps, dir)) {
     const path = guideFile(dir, t);
     if (writeGuide(path, await tripGuide(deps, t))) written.push(path);
   }
