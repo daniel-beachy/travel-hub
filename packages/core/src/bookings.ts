@@ -1,5 +1,6 @@
 import { first, InvalidInput, NotFound, type SqlDriver } from "@travel-hub/watch";
 import { addDays, dateSpan, daysBetween, isDate, shortDate } from "./dates.ts";
+import { rebaseTrip } from "./tripAlerts.ts";
 import { gapNote, MEALS, type Meals, type Trip } from "./trips.ts";
 
 /**
@@ -236,14 +237,18 @@ export async function saveBooking(db: SqlDriver, trip: Trip, input: BookingInput
     const b = validateBooking(trip, input, cur);
     const { kind, status, starts, ends, ...data } = b;
     await db.run("UPDATE bookings SET kind = ?, status = ?, starts = ?, ends = ?, data = ?, updated_at = ? WHERE id = ?", [kind, status, starts, ends, JSON.stringify(data), ts, cur.id]);
+    await rebaseTrip(db, trip, now);
     return getBooking(db, cur.id);
   }
   const b = validateBooking(trip, input);
   const { kind, status, starts, ends, ...data } = b;
-  return db.transaction(async () => {
+  const saved = await db.transaction(async () => {
     await db.run("INSERT INTO bookings (trip_id, kind, status, starts, ends, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [trip.id, kind, status, starts, ends, JSON.stringify(data), ts, ts]);
     return fromRow((await first<BookingRow>(db, "SELECT * FROM bookings WHERE id = last_insert_rowid()"))!);
   });
+  // What was paid replaces the watched price in the trip's total: not a price that moved.
+  await rebaseTrip(db, trip, now);
+  return saved;
 }
 
 /** The booked flight for each leg and the booked stay for each spec stay (the earliest, if two). */

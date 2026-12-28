@@ -115,7 +115,9 @@ export async function afterChecks(db: SqlDriver, touched: Watch[], runAlerts: Al
       if (raised >= DEAL_ALERTS_PER_CHECK) break;
       const prev = recent.filter((a) => groupOf(a.series) === c.group).at(-1);
       const prevPrice = prev ? unitPrice(prev) : undefined;
-      if (prev && !(typeof prevPrice === "number" && isMeaningfulDrop(prevPrice, c.price_cents, rule))) continue;
+      // An alert from before the search changed priced something else, so there's no telling whether this fell further.
+      const comparable = !prev || !watch.prices_from || prev.created_at >= watch.prices_from;
+      if (prev && !(comparable && typeof prevPrice === "number" && isMeaningfulDrop(prevPrice, c.price_cents, rule))) continue;
       deals.push(
         await addAlert(
           db,

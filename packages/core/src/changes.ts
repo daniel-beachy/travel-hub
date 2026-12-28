@@ -160,15 +160,15 @@ async function watchChanges(
     (
       await db.all<{ series: string; price_cents: number | null }>(
         `SELECT o.series, o.price_cents FROM observations o
-         JOIN (SELECT series, MAX(observed_at) AS at FROM observations WHERE watch_id = ? AND observed_at <= ? GROUP BY series) b
+         JOIN (SELECT series, MAX(observed_at) AS at FROM observations WHERE watch_id = ? AND observed_at <= ? AND observed_at >= ? GROUP BY series) b
            ON b.series = o.series AND b.at = o.observed_at
          WHERE o.watch_id = ?`,
-        [w.id, since, w.id],
+        [w.id, since, w.prices_from ?? "", w.id],
       )
     ).map((r) => [r.series, r.price_cents]),
   );
   const minBefore = new Map(
-    (await db.all<{ series: string; low: number | null }>("SELECT series, MIN(price_cents) AS low FROM observations WHERE watch_id = ? AND observed_at <= ? GROUP BY series", [w.id, since])).map((r) => [r.series, r.low]),
+    (await db.all<{ series: string; low: number | null }>("SELECT series, MIN(price_cents) AS low FROM observations WHERE watch_id = ? AND observed_at <= ? AND observed_at >= ? GROUP BY series", [w.id, since, w.prices_from ?? ""])).map((r) => [r.series, r.low]),
   );
   const rated = await rateWatch(db, w, trip.spec.travelers, now);
   const items: Item[] = [];

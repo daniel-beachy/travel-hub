@@ -1,4 +1,4 @@
-import { listSeries, type SeriesRow, type SqlDriver, type Watch } from "@travel-hub/watch";
+import { listSeries, pricesSince, type SeriesRow, type SqlDriver, type Watch } from "@travel-hub/watch";
 import { type DealRating, type Histories, loadHistories, rateFare, rateStay } from "./deals.ts";
 import { type FlightDetail, parseFlightSeries } from "./providers/flights.ts";
 import { parseStaySeries, type StayOption } from "./providers/stays.ts";
@@ -22,7 +22,7 @@ export interface RatedWatch {
  */
 export async function rateWatch(db: SqlDriver, watch: Watch, travelers: number, now: Date): Promise<RatedWatch> {
   const rows = await listSeries(db, watch.id);
-  const histories = await loadHistories(db, watch.id, new Date(now.getTime() - HISTORY_DAYS * 86400_000).toISOString());
+  const histories = await loadHistories(db, watch.id, pricesSince(watch, new Date(now.getTime() - HISTORY_DAYS * 86400_000).toISOString()));
   const ratings = new Map<string, DealRating>();
   if (watch.kind === "flight") {
     const fares = rows.flatMap((r) => {

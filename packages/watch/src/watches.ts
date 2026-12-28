@@ -22,6 +22,8 @@ export interface WatchInput {
   min_drop_cents?: number | null;
   min_drop_pct?: number | null;
   active?: boolean;
+  /** The params that decide what a price means (e.g. "passengers"). When one changes, older prices stop counting. */
+  terms?: string[];
 }
 
 export async function getWatch(db: SqlDriver, id: number): Promise<Watch> {
@@ -46,9 +48,34 @@ export async function listWatches(db: SqlDriver, filter: { namespace?: string; o
   return rows.map(rowToWatch);
 }
 
+/** JSON with sorted keys, so the same value always reads the same. */
+function canonical(v: unknown): string {
+  return JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x)) ?? "";
+}
+
+/**
+ * What a watch prices has changed, so its recorded prices no longer compare with the next ones:
+ * forget every series' latest, low and high (the observations stay on record).
+ */
+export async function restartPrices(db: SqlDriver, id: number, now: Date): Promise<void> {
+  await db.run("UPDATE watches SET prices_from = ? WHERE id = ?", [now.toISOString(), id]);
+  await db.run(
+    `UPDATE series SET last_price_cents = NULL, last_detail = NULL, last_url = NULL, low_cents = NULL, low_at = NULL, high_cents = NULL, observations = 0
+     WHERE watch_id = ?`,
+    [id],
+  );
+}
+
+/** The later of a watch's `prices_from` and another start: prices before it don't compare. */
+export function pricesSince(watch: Pick<Watch, "prices_from">, sinceIso?: string): string | undefined {
+  if (!watch.prices_from) return sinceIso;
+  return sinceIso && sinceIso > watch.prices_from ? sinceIso : watch.prices_from;
+}
+
 /**
  * Create a watch, or update the one with the same owner_ref. A change to
- * params makes it due now; prices already recorded are kept.
+ * params makes it due now; prices already recorded are kept, and keep counting
+ * unless one of `terms` changed.
  */
 export async function upsertWatch(db: SqlDriver, input: WatchInput, now: Date): Promise<Watch> {
   if (!(input.interval_minutes >= 15)) throw new InvalidInput("interval_minutes must be at least 15");
@@ -77,6 +104,8 @@ export async function upsertWatch(db: SqlDriver, input: WatchInput, now: Date): 
         existing.id,
       ],
     );
+    const old = JSON.parse(existing.params) as Record<string, unknown>;
+    if ((input.terms ?? []).some((t) => canonical(old[t]) !== canonical(input.params[t]))) await restartPrices(db, existing.id, now);
     if (input.target_cents !== undefined) await db.run("UPDATE watches SET target_cents = ? WHERE id = ?", [input.target_cents, existing.id]);
     return getWatch(db, existing.id);
   }

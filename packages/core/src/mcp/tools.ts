@@ -6,6 +6,7 @@ import {
   listSeries,
   listSeriesTargets,
   listWatches,
+  pricesSince,
   seriesHistory,
   setActive,
   setSeriesTarget,
@@ -883,7 +884,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   },
   {
     name: "price_history",
-    description: "A watch's series (one per route and day, or hotel and dates) with latest, low and high; pass series for its full history.",
+    description: "A watch's series (one per route and day, or hotel and dates) with latest, low and high; pass series for its full history. prices_from: when the search itself last changed (travelers, stops, layovers, times, currency); earlier prices don't compare and are left out.",
     inputSchema: {
       type: "object",
       properties: { watch_id: { type: "integer" }, series: { type: "string" }, days: { type: "integer", description: "History window (default 60)" } },
@@ -896,11 +897,12 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
       const series = str(args, "series");
       if (series) {
         const since = new Date(deps.now().getTime() - int(args, "days", 60, 1, 3650) * 86400_000).toISOString();
-        return { watch: w.label, series, history: await seriesHistory(deps.db, id, series, since) };
+        return { watch: w.label, series, prices_from: w.prices_from, history: await seriesHistory(deps.db, id, series, pricesSince(w, since)) };
       }
       const rows = await listSeries(deps.db, id);
       return {
         watch: w.label,
+        prices_from: w.prices_from,
         series: rows
           .filter((r) => w.kind !== "stay" || (w.params.shortlist as string[] | undefined)?.some((k) => r.series.startsWith(`${k}|`)) || rows.length <= 60)
           .map((r) => ({ series: r.series, label: r.label, last_cents: r.last_price_cents, low_cents: r.low_cents, high_cents: r.high_cents, low_at: r.low_at, observations: r.observations })),

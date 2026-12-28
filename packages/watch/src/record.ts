@@ -12,6 +12,9 @@ export function dropRuleFor(watch: Watch, fallback: DropRule = DEFAULT_DROP): Dr
   };
 }
 
+/** The search was changed while a check of it was running, so what it found answers an old question. */
+export class SearchChanged extends Error {}
+
 /**
  * Record one successful check: a row per quote, the series cache, and any
  * alerts the new prices trip. Runs in one transaction.
@@ -24,6 +27,8 @@ export async function recordQuotes(
 ): Promise<{ check_id: number; alerts: Alert[] }> {
   const ts = now.toISOString();
   return db.transaction(async () => {
+    const current = await first<{ prices_from: string | null }>(db, "SELECT prices_from FROM watches WHERE id = ?", [watch.id]);
+    if ((current?.prices_from ?? null) !== watch.prices_from) throw new SearchChanged("The search changed while it was being checked; the next check prices the new one");
     await db.run("INSERT INTO checks (watch_id, started_at, finished_at, status, provider, series_count) VALUES (?, ?, ?, 'ok', ?, ?)", [
       watch.id,
       run.started_at,

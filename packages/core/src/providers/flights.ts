@@ -193,6 +193,9 @@ export interface FlightWatchParams {
   currency?: string;
 }
 
+/** Which of those decide what a fare means; more dates or airports don't. */
+export const FLIGHT_TERMS = ["passengers", "max_stops", "max_layover_hours", "times", "currency"];
+
 export const flightSeries = (from: string, to: string, date: string) => `${from}-${to}-${date}`;
 
 export function parseFlightSeries(series: string): { from: string; to: string; date: string } | null {

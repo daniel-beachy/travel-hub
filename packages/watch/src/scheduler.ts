@@ -1,5 +1,5 @@
 import type { SqlDriver } from "./driver.ts";
-import { recordFailure, recordQuotes } from "./record.ts";
+import { recordFailure, recordQuotes, SearchChanged } from "./record.ts";
 import type { Alert, ProviderRegistry, Watch } from "./types.ts";
 import { listWatches } from "./watches.ts";
 
@@ -50,6 +50,10 @@ export async function runChecks(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       opts.log?.(`  failed: ${msg}`);
+      if (err instanceof SearchChanged) {
+        result.outcomes.push({ watch_id: watch.id, label: watch.label, status: "skipped", error: msg, alerts: 0 });
+        continue;
+      }
       const alert = await recordFailure(db, watch, msg, startedAt, opts.now());
       if (alert) result.alerts.push(alert);
       result.outcomes.push({ watch_id: watch.id, label: watch.label, status: "error", error: msg, alerts: alert ? 1 : 0 });

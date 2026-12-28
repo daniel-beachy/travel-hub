@@ -5,7 +5,7 @@ import { api, type SeriesView, type Watch } from "../api.ts";
 import { CheckNowButton } from "../components/CheckNow.tsx";
 import { LineChart } from "../components/LineChart.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
-import { ago, money } from "../lib/format.ts";
+import { ago, moment, money } from "../lib/format.ts";
 import { useGet } from "../lib/hooks.ts";
 
 export function WatchPage() {
@@ -82,6 +82,7 @@ export function WatchPage() {
       ) : (
       <div className="grid gap-4">
         <Card title={rows.find((r) => r.series === current)?.label ?? "Price history"}>
+          {watch.prices_from && <p className="px-4 pt-1 text-[12px] text-muted">Prices since {moment(watch.prices_from)}, when the search changed. Earlier ones were for something else.</p>}
           <div className="px-3 pt-2 pb-3">{history.data ? <LineChart points={history.data.history} /> : <Loading />}</div>
         </Card>
 

@@ -109,4 +109,8 @@ ALTER TABLE alerts ADD COLUMN push_skipped TEXT;
     id: "watch:0003_observations_by_check",
     sql: "CREATE INDEX observations_check ON observations(check_id);",
   },
+  {
+    id: "watch:0004_prices_from",
+    sql: "ALTER TABLE watches ADD COLUMN prices_from TEXT;",
+  },
 ];

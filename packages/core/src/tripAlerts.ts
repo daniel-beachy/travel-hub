@@ -51,6 +51,23 @@ export async function updateTripBest(db: SqlDriver, trip: Trip, now: Date): Prom
   return alert;
 }
 
+/**
+ * After the trip itself changed (its spec, a booking, a hotel ruled out or back in): take the
+ * cheapest whole trip at the stored prices as the new baseline, so only a later price
+ * change can alert. Null when nothing is priced yet.
+ */
+export async function rebaseTrip(db: SqlDriver, trip: Trip, now: Date): Promise<Trip> {
+  const best = rankTrip(trip.spec, await loadRankInputs(db, trip), { limit: 1, sort: "total" }).options[0] ?? null;
+  await db.run("UPDATE trips SET best_total_cents = ?, best_key = ?, best_at = ?, alerted_total_cents = ? WHERE id = ?", [
+    best?.total_cents ?? null,
+    best?.key ?? null,
+    best ? now.toISOString() : null,
+    best?.total_cents ?? null,
+    trip.id,
+  ]);
+  return getTrip(db, trip.id);
+}
+
 /** Trips whose watches are among `ownerRefs`. */
 export async function tripsTouched(db: SqlDriver, ownerRefs: (string | null)[]): Promise<Trip[]> {
   const ids = new Set<number>();

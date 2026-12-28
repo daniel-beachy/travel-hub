@@ -134,6 +134,9 @@ export interface StayWatchParams {
   shortlist?: string[];
 }
 
+/** Which of those decide what a hotel's price means; more dates or shortlisted hotels don't. */
+export const STAY_TERMS = ["adults", "currency"];
+
 export const staySeries = (key: string, check_in: string, check_out: string) => `${key}|${check_in}|${check_out}`;
 
 export function parseStaySeries(series: string): { key: string; check_in: string; check_out: string } | null {

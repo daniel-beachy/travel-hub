@@ -2,8 +2,9 @@ import { first, InvalidInput, NotFound, retireWatches, type SqlDriver, upsertWat
 import { addDays, dateRange, daysBetween, isDate } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
 import { keepPageWatches } from "./pages.ts";
-import { DEFAULT_MAX_LAYOVER_HOURS, type FlightWatchParams, type LegTimes, type MaxStops } from "./providers/flights.ts";
-import type { StayWatchParams } from "./providers/stays.ts";
+import { DEFAULT_MAX_LAYOVER_HOURS, FLIGHT_TERMS, type FlightWatchParams, type LegTimes, type MaxStops } from "./providers/flights.ts";
+import { STAY_TERMS, type StayWatchParams } from "./providers/stays.ts";
+import { rebaseTrip } from "./tripAlerts.ts";
 
 export interface LegSpec extends LegTimes {
   id: string;
@@ -381,6 +382,7 @@ export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date): Pro
           params: params as unknown as Record<string, unknown>,
           owner_ref: `${tripOwner(trip.id)}leg:${leg.id}`,
           interval_minutes: spec.intervals?.flights ?? 360,
+          terms: FLIGHT_TERMS,
           active,
           ...drop,
         },
@@ -400,6 +402,7 @@ export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date): Pro
           params: params as unknown as Record<string, unknown>,
           owner_ref: `${tripOwner(trip.id)}stay:${stay.id}`,
           interval_minutes: spec.intervals?.stays ?? 720,
+          terms: STAY_TERMS,
           active,
           ...drop,
         },
@@ -438,9 +441,11 @@ export async function saveTrip(
   if (input.status !== undefined && !STATUSES.includes(input.status)) fail(`status must be one of ${STATUSES.join(", ")}`);
   return db.transaction(async () => {
     let trip: Trip;
+    let respecced = false;
     if (input.id_or_slug !== undefined) {
       const existing = await getTrip(db, input.id_or_slug);
       const spec = input.spec === undefined ? existing.spec : validateSpec(input.spec);
+      respecced = JSON.stringify(spec) !== JSON.stringify(existing.spec);
       await db.run("UPDATE trips SET name = ?, status = ?, spec = ?, notes = ?, updated_at = ? WHERE id = ?", [
         input.name?.trim() || existing.name,
         input.status ?? existing.status,
@@ -467,6 +472,7 @@ export async function saveTrip(
       trip = await getTrip(db, slug);
     }
     const watches = await syncTripWatches(db, trip, now);
+    if (respecced) trip = await rebaseTrip(db, trip, now);
     return { trip, watches };
   });
 }

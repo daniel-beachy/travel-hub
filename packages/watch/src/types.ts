@@ -42,6 +42,8 @@ export interface Watch {
   next_check_at: string | null;
   last_error: string | null;
   consecutive_errors: number;
+  /** When what's being priced last changed (e.g. the party's size): older prices stay on record but don't compare. Null: every price counts. */
+  prices_from: string | null;
 }
 
 export interface SeriesRow {

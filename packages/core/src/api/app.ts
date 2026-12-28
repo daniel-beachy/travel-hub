@@ -1,4 +1,4 @@
-import { dismissAlert, getWatch, InvalidInput, listAlerts, listSeries, listWatches, NotFound, seriesHistory, setActive, setTarget } from "@travel-hub/watch";
+import { dismissAlert, getWatch, InvalidInput, listAlerts, listSeries, listWatches, NotFound, pricesSince, seriesHistory, setActive, setTarget } from "@travel-hub/watch";
 import { Hono } from "hono";
 import { addNote, answerQuestion, getPeople, listFindings, listNotes, listQuestions, listRuns, setPeople, tripPicks, updateFinding } from "../agency.ts";
 import { listBookings, tripPlan } from "../bookings.ts";
@@ -214,7 +214,8 @@ export function createApp(deps: AppDeps) {
     if (!series) throw new InvalidInput("series is required");
     const days = Number(c.req.query("days") ?? 90);
     const since = new Date(deps.now().getTime() - days * 86400_000).toISOString();
-    return c.json({ history: await seriesHistory(deps.db, Number(c.req.param("id")), series, since) });
+    const w = await getWatch(deps.db, Number(c.req.param("id")));
+    return c.json({ history: await seriesHistory(deps.db, w.id, series, pricesSince(w, since)) });
   });
 
   app.patch("/watches/:id", async (c) => {

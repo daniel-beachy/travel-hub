@@ -1,4 +1,6 @@
 import { first, InvalidInput, type SqlDriver } from "@travel-hub/watch";
+import { rebaseTrip } from "./tripAlerts.ts";
+import { listTrips } from "./trips.ts";
 
 /**
  * What a hotel is like, from planning research. Kept per hotel (Google's key),
@@ -126,12 +128,15 @@ export async function setHotelFeedback(
   const others = cur.feedback.filter((f) => f.who.toLowerCase() !== who.toLowerCase());
   const feedback = input.verdict === null ? others : [...others, { who, verdict: input.verdict, note, trip: input.trip?.trim() || null, at: now.toISOString() }];
   const name = cur.name ?? (input.name?.trim() || null);
+  const wasOut = ruledOut(cur);
   const { key: _k, name: _n, updated_at: _u, ...rest } = { ...cur, feedback };
   await db.run(
     `INSERT INTO hotel_profiles (key, name, profile, updated_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET name = excluded.name, profile = excluded.profile, updated_at = excluded.updated_at`,
     [key, name, JSON.stringify(rest), now.toISOString()],
   );
+  // Ruling a hotel out or back in changes the cheapest trip without any price moving.
+  if (ruledOut({ feedback }) !== wasOut) for (const t of await listTrips(db)) await rebaseTrip(db, t, now);
   return (await getHotelProfile(db, key))!;
 }
 
