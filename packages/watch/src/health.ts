@@ -20,6 +20,8 @@ export interface CheckPoint {
   /** Results with a price. */
   priced: number;
   error: string | null;
+  /** Searches that failed though the check went on. */
+  failed: number;
 }
 
 export interface WatchHealth {
@@ -42,6 +44,8 @@ export const DROP_WARN = 0.6;
 /** Watches that track text, not prices: a check without prices is normal for them. */
 const UNPRICED_KINDS = new Set(["page"]);
 const HISTORY = 20;
+/** Failed searches in this many checks in a row are more than a hiccup. */
+export const FAILED_WARN_CHECKS = 3;
 
 function median(xs: number[]): number | null {
   if (!xs.length) return null;
@@ -52,7 +56,7 @@ function median(xs: number[]): number | null {
 
 export async function checkHistory(db: SqlDriver, watchId: number, limit = HISTORY): Promise<CheckPoint[]> {
   const rows = await db.all<CheckPoint>(
-    `SELECT c.id, c.started_at, c.status, c.series_count AS results, c.error,
+    `SELECT c.id, c.started_at, c.status, c.series_count AS results, c.error, COALESCE(json_array_length(c.failed), 0) AS failed,
        (SELECT count(*) FROM observations o WHERE o.check_id = c.id AND o.price_cents IS NOT NULL) AS priced
      FROM checks c WHERE c.watch_id = ? ORDER BY c.id DESC LIMIT ?`,
     [watchId, limit],
@@ -81,6 +85,12 @@ export function judgeWatch(w: Watch, history: CheckPoint[], now: Date): WatchHea
     if (age === null) raise("warn", "Never checked yet");
     else if (age > w.interval_minutes * 3 + 60) raise("bad", `No check for ${Math.round(age / 60)} hours (due every ${Math.round(w.interval_minutes / 60)})`);
     else if (age > w.interval_minutes * 2 + 30) raise("warn", `Late: last checked ${Math.round(age / 60)} hours ago (due every ${Math.round(w.interval_minutes / 60)})`);
+    if (last?.failed) {
+      const streak = ok.length - 1 - ok.findLastIndex((c) => !c.failed);
+      const what = `${last.failed} search${last.failed === 1 ? "" : "es"} failed in the last check`;
+      if (streak >= FAILED_WARN_CHECKS) raise("warn", `${what}, and some have in each of the last ${streak}`);
+      else reasons.push(`${what}; older prices stand in for now`);
+    }
     if (last) {
       if (last.results === 0) raise("bad", "The last check returned no results at all");
       else if (usual && last.results <= usual * DROP_WARN) raise("warn", `Fewer results than usual: ${last.results} against about ${usual}`);

@@ -554,7 +554,7 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
                     </td>
                     {routes.map((r) => {
                       const f = fares.find((x) => x.date === d && `${x.from}→${x.to}` === r);
-                      if (!f || f.price_cents === null) return <td key={r} className="py-1.5 pr-3 text-right text-faint">{f ? "None" : "—"}</td>;
+                      if (!f || f.price_cents === null) return <td key={r} className="py-1.5 pr-3 text-right text-faint">{f && !f.older_seen_at ? "None" : "—"}{f?.older_seen_at && <Older at={f.older_seen_at} gone />}</td>;
                       const best = f.price_cents === min;
                       return (
                         <td key={r} className="py-1.5 pr-3 text-right">
@@ -568,6 +568,7 @@ function LegFares({ label, fares, watchId, checked }: { label: string; fares: Fa
                               <div className="num text-[11px] whitespace-nowrap text-faint">nonstop {money(f.best_nonstop.price_cents)}</div>
                             )}
                           </a>
+                          {f.older_seen_at && <Older at={f.older_seen_at} />}
                           {dealWorthShowing(f.deal) && (
                             <div>
                               <DealMark deal={f.deal} short open={why === `${d} ${r}`} onToggle={() => setWhy((w) => (w === `${d} ${r}` ? null : `${d} ${r}`))} controls={whyId} />
@@ -604,9 +605,10 @@ function WhyNote({ children }: { children: ReactNode }) {
 }
 
 /** Under a price the latest check couldn't refresh: how old it is. */
-function Older({ at }: { at: string }) {
+function Older({ at, gone }: { at: string; gone?: boolean }) {
   return (
-    <div className="text-[11px] text-faint" title="The latest search for this failed, so this is the last price seen">
+    <div className="text-[11px] text-faint" title={gone ? "The searches for this keep failing" : "The latest search for this failed, so this is the last price seen"}>
+      {gone && "last seen "}
       {ago(at)}
     </div>
   );

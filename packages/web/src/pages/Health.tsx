@@ -99,7 +99,7 @@ export function Health() {
             </ul>
           )}
           <p className="border-t border-line-soft px-4 py-2.5 text-[12px] text-muted">
-            A watch is flagged when a check fails, when it's late (more than twice its interval), or when a check returns 40% fewer results or prices than usual. Two low checks in a row also send an alert. Bars show each check's results, newest on the right.
+            A watch is flagged when a check fails, when it's late (more than twice its interval), when some of its searches fail three checks in a row, or when a check returns 40% fewer results or prices than usual. Two low checks in a row also send an alert. Bars show each check's results, newest on the right.
           </p>
         </Card>
 

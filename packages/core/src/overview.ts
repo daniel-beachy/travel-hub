@@ -1,4 +1,4 @@
-import { type Alert, listAlerts, listWatches, type SeriesRow, type Watch } from "@travel-hub/watch";
+import { type Alert, type Freshness, listAlerts, listWatches, type SeriesRow, type Watch } from "@travel-hub/watch";
 import { tripPicks } from "./agency.ts";
 import { type Booking, bookedParts, listBookings, type TripPlan, tripPlan } from "./bookings.ts";
 import type { DealRating } from "./deals.ts";
@@ -24,6 +24,8 @@ export interface FareCell {
   best: FlightOption | null;
   best_nonstop: FlightOption | null;
   url: string | null;
+  /** When this route and day was last searched with an answer, if the latest check's search failed. With no price: that was too long ago to count. */
+  older_seen_at: string | null;
   /** How good the current fare is (Google's typical range, its history, nearby days). */
   deal: DealRating | null;
 }
@@ -75,17 +77,17 @@ export interface TripOverview {
   plan: TripPlan;
 }
 
-function fareCell(r: SeriesRow, maxLayoverHours: number | null, times: LegTimes | undefined, deal: DealRating | null): FareCell | null {
+function fareCell(r: SeriesRow, maxLayoverHours: number | null, times: LegTimes | undefined, deal: DealRating | null, fresh: Freshness): FareCell | null {
   const s = parseFlightSeries(r.series);
   if (!s) return null;
   const stored = r.last_detail as FlightDetail | null;
   // Older checks stored fares before the layover limit existed: re-pick within it.
-  const picked = stored?.best ? pickWithin(storedOptions(stored), maxLayoverHours, times) : null;
+  const picked = stored?.best && fresh.current(r) ? pickWithin(storedOptions(stored), maxLayoverHours, times) : null;
   const d = picked ? { best: picked.best, best_nonstop: picked.best_nonstop } : null;
   return {
     series: r.series,
     ...s,
-    price_cents: r.last_price_cents === null ? null : (picked?.best?.price_cents ?? null),
+    price_cents: r.last_price_cents === null || !picked ? null : (picked?.best?.price_cents ?? null),
     low_cents: r.low_cents,
     high_cents: r.high_cents,
     observations: r.observations,
@@ -93,6 +95,7 @@ function fareCell(r: SeriesRow, maxLayoverHours: number | null, times: LegTimes 
     best: d?.best ?? null,
     best_nonstop: d?.best_nonstop ?? (d?.best?.stops === 0 ? d.best : null),
     url: r.last_url,
+    older_seen_at: fresh.older(r) ? r.last_seen_at : null,
     deal,
   };
 }
@@ -113,7 +116,7 @@ export async function tripOverview(deps: Pick<Deps, "db" | "now">, idOrSlug: str
     const rated = watch ? await rateWatch(deps.db, watch, trip.spec.travelers, deps.now()) : null;
     const fares = rated
       ? rated.rows
-          .map((r) => fareCell(r, legLayoverLimit(trip.spec, leg), legTimes(leg), rated.ratings.get(r.series) ?? null))
+          .map((r) => fareCell(r, legLayoverLimit(trip.spec, leg), legTimes(leg), rated.ratings.get(r.series) ?? null, rated.fresh))
           .filter((c): c is FareCell => !!c && leg.from.includes(c.from) && leg.to.includes(c.to) && c.date >= leg.dates.from && c.date <= leg.dates.to)
       : [];
     fares.sort((a, b) => a.date.localeCompare(b.date) || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));

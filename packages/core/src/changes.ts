@@ -177,7 +177,7 @@ async function watchChanges(
   const legId = /\/leg:([^/]+)$/.exec(w.owner_ref ?? "")?.[1];
   const leg = trip.spec.legs.find((l) => l.id === legId);
   for (const r of rated.rows) {
-    const current = w.kind === "stay" ? rated.fresh.current(r) : true;
+    const current = rated.fresh.current(r);
     const price = current ? r.last_price_cents : null;
     const b = before.has(r.series) ? (before.get(r.series) ?? null) : null;
     if (r.last_seen_at < since && b === price) continue; // untouched since

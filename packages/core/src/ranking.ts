@@ -531,6 +531,7 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
       const fresh = await watchFreshness(db, w);
       if (fresh.gaps) inputs.gaps = true;
       const seen = new Set<string>();
+      const kept: string[] = [];
       for (const r of rows) {
         const s = parseFlightSeries(r.series);
         const d = r.last_detail as FlightDetail | null;
@@ -538,11 +539,13 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
         seen.add(r.series);
         // Older checks stored fares before the layover limit existed: re-pick within it.
         const picked = d?.best ? pickWithin(storedOptions(d), legLayoverLimit(trip.spec, leg), legTimes(leg)) : null;
-        if (r.last_price_cents === null || !picked?.best) {
+        // A fare whose search keeps failing is no longer a price to count on.
+        if (r.last_price_cents === null || !picked?.best || !fresh.current(r)) {
           missing.push(r.series);
           continue;
         }
         fares.push({ series: r.series, ...s, option: picked.best, best_nonstop: picked.best_nonstop, observed_at: r.last_seen_at });
+        if (fresh.older(r)) kept.push(r.last_seen_at);
       }
       const params = w.params as { from: string[]; to: string[]; dates: string[] };
       for (const date of params.dates ?? [])
@@ -551,6 +554,7 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
             const key = `${from}-${to}-${date}`;
             if (!seen.has(key) && from !== to) missing.push(key);
           }
+      if (w.last_checked_at) noteOlder(inputs, leg.label, "fare", kept, w.last_checked_at);
     }
     inputs.fares.set(leg.id, fares);
     if (missing.length) inputs.missing.set(leg.id, missing);

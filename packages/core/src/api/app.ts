@@ -11,6 +11,7 @@ import { assetType, notebookFile, tripFolder, tripNotebook } from "../notebook.t
 import { tripOverview } from "../overview.ts";
 import { pageState } from "../pages.ts";
 import type { RankOptions } from "../ranking.ts";
+import { watchFreshness } from "../ratings.ts";
 import { getTrip, listTrips, tripOwner } from "../trips.ts";
 import { getWake } from "../wake.ts";
 
@@ -187,7 +188,8 @@ export function createApp(deps: AppDeps) {
     const out = [];
     for (const w of watches) {
       const series = await listSeries(deps.db, w.id);
-      const priced = series.filter((s) => s.last_price_cents !== null);
+      const fresh = await watchFreshness(deps.db, w);
+      const priced = series.filter((s) => s.last_price_cents !== null && fresh.current(s));
       const cheapest = priced.reduce<(typeof priced)[number] | null>((m, s) => (!m || s.last_price_cents! < m.last_price_cents! ? s : m), null);
       const tripId = w.owner_ref ? Number(/^trip:(\d+)\//.exec(w.owner_ref)?.[1]) : NaN;
       const trip = trips.get(tripId);

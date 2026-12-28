@@ -31,7 +31,7 @@ export async function rateWatch(db: SqlDriver, watch: Watch, travelers: number, 
   if (watch.kind === "flight") {
     const fares = rows.flatMap((r) => {
       const s = parseFlightSeries(r.series);
-      return s ? [{ ...s, series: r.series, price_cents: r.last_price_cents, detail: r.last_detail as FlightDetail | null, currency: r.currency }] : [];
+      return s && fresh.current(r) ? [{ ...s, series: r.series, price_cents: r.last_price_cents, detail: r.last_detail as FlightDetail | null, currency: r.currency }] : [];
     });
     for (const f of fares) {
       if (f.price_cents === null) continue;

@@ -27,6 +27,7 @@ import { brief, briefDeal, briefStay, hotelCard } from "../present.ts";
 import { DEFAULT_MAX_LAYOVER_HOURS, flightDates, layoverOk, type MaxStops, searchFlightsWithInsights } from "../providers/flights.ts";
 import { searchStays, stayDetails } from "../providers/stays.ts";
 import { sendAgentPush } from "../push.ts";
+import { watchFreshness } from "../ratings.ts";
 import type { RankedTrip, RankOptions } from "../ranking.ts";
 import { DEFAULT_DEAL_PCT, getTrip, type HotelInfo, listTrips, MEALS, type Meals, saveTrip, type TripStatus, tripOwner } from "../trips.ts";
 
@@ -461,6 +462,7 @@ export const TOOLS: Tool[] = [
     description:
       "One saved trip: its spec, the best door-to-door combinations with full breakdowns (flights with stops, layovers and times; bags, transfers, hotel, taxes, food), sorted by cost per night away (or by total), the cheapest option for each trip length, the date grid (cheapest total per first-leg date and origin), each leg's current fare per route and day, the shortlisted hotels' prices per check-in, hotels off the shortlist that are far under their usual price, and recent alerts. " +
       "Every fare and hotel price carries a deal rating: verdict (great, good, typical, high, unknown), under_usual_pct (vs Google's usual price, else its own median) and a one-line summary (Google's season-aware typical range or \"less than usual\", the hub's own history, nearby dates). " +
+      "older_seen_at on a price: the latest search for it failed, so this is the price seen then; after two days it stops counting (price null, listed in missing_prices). " +
       "Hotels carry links for photos and reviews (google_photos, google_maps, tripadvisor) and their research profile (set_hotel_info). Ranking options narrow the result.",
     inputSchema: {
       type: "object",
@@ -489,7 +491,7 @@ export const TOOLS: Tool[] = [
         Object.fromEntries(
           Object.entries(prices).map(([ci, p]) => [
             ci,
-            { total_cents: p.total_cents, nightly_cents: p.nightly_cents, nightly_with_taxes_cents: p.nightly_with_taxes_cents, nights: p.nights, low_cents: p.low_cents, deal: briefDeal(p.deal) },
+            { total_cents: p.total_cents, nightly_cents: p.nightly_cents, nightly_with_taxes_cents: p.nightly_with_taxes_cents, nights: p.nights, low_cents: p.low_cents, older_seen_at: p.older_seen_at ?? undefined, deal: briefDeal(p.deal) },
           ]),
         );
       return {
@@ -520,6 +522,7 @@ export const TOOLS: Tool[] = [
                 date: f.date,
                 price_cents: f.price_cents,
                 low_cents: f.low_cents,
+                older_seen_at: f.older_seen_at ?? undefined,
                 airlines: f.best?.airlines,
                 stops: f.best?.stops,
                 nonstop_cents: f.best_nonstop?.price_cents ?? null,
@@ -862,7 +865,8 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
       const out = [];
       for (const w of watches) {
         const series = await listSeries(deps.db, w.id);
-        const priced = series.filter((s) => s.last_price_cents !== null);
+        const fresh = await watchFreshness(deps.db, w);
+        const priced = series.filter((s) => s.last_price_cents !== null && fresh.current(s));
         const cheapest = priced.reduce<(typeof priced)[number] | null>((m, s) => (!m || s.last_price_cents! < m.last_price_cents! ? s : m), null);
         out.push({
           id: w.id,
