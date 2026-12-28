@@ -8,6 +8,7 @@ import { stayProvider } from "./providers/stays.ts";
 import { syncReadinessFindings } from "./readiness.ts";
 import { tripsTouched, updateTripBest } from "./tripAlerts.ts";
 import { listTrips, settleWatches } from "./trips.ts";
+import { refreshWeather } from "./weather.ts";
 
 export function providers(deps: Deps): ProviderRegistry {
   return { flight: flightProvider(deps), stay: stayProvider(deps), page: pageProvider(deps) };
@@ -61,6 +62,8 @@ async function checkAndNotifyUnlocked(deps: Deps, opts: { ids?: number[] }): Pro
   for (const w of result.touched) page_alerts.push(...(await pageAlerts(deps.db, w, deps.now())));
   const health_alerts = await resultDropAlerts(deps.db, result.touched, deps.now());
   for (const trip of await listTrips(deps.db)) await syncReadinessFindings(deps, trip);
+  // Last but the pushes: a slow weather service never holds up prices, and its errors stay with the packing list.
+  for (const trip of await listTrips(deps.db)) await refreshWeather(deps, trip);
   const push = await sendPendingAlerts(deps.db, deps.notifier, deps.now());
   return { ...result, trip_alerts, deal_alerts, booking_alerts, page_alerts, health_alerts, push };
 }

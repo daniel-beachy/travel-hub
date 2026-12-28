@@ -10,6 +10,7 @@ import { tripGuide } from "../guide.ts";
 import { setHotelFeedback, type Verdict } from "../hotels.ts";
 import { assetType, notebookFile, safeFolder, tripFolder, tripNotebook } from "../notebook.ts";
 import { tripOverview } from "../overview.ts";
+import { decidePackingProposal, getPackingFiles, loadPacking, markPacking, savePackingDebrief, setPackingFiles, setPackingOptions } from "../packing.ts";
 import { pageState } from "../pages.ts";
 import type { RankOptions } from "../ranking.ts";
 import { watchFreshness } from "../ratings.ts";
@@ -99,6 +100,27 @@ export function createApp(deps: AppDeps) {
     const body = (await c.req.json().catch(() => ({}))) as { status?: string; rule_checked?: boolean; note?: string; by?: string };
     return c.json({ readiness: await answerReadiness(deps, trip, c.req.param("item"), body) });
   });
+
+  /** What to pack: the list, what's offered, what was left out, and after the trip the debrief. */
+  app.get("/trips/:id/packing", async (c) => c.json(await loadPacking(deps, await getTrip(deps.db, c.req.param("id")))));
+
+  /** Bags, laundry and what the trip is for. */
+  app.put("/trips/:id/packing/options", async (c) => c.json(await setPackingOptions(deps, await getTrip(deps.db, c.req.param("id")), await c.req.json().catch(() => ({})))));
+
+  /** Tick an item, say yes or no, or add one. */
+  app.put("/trips/:id/packing/items/:item", async (c) => c.json(await markPacking(deps, await getTrip(deps.db, c.req.param("id")), c.req.param("item"), await c.req.json().catch(() => ({})))));
+
+  app.put("/trips/:id/packing/debrief", async (c) => c.json(await savePackingDebrief(deps, await getTrip(deps.db, c.req.param("id")), await c.req.json().catch(() => ({})))));
+
+  /** The owner's answer to a proposed change to their packing list. */
+  app.put("/packing/proposals/:key", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { decision?: unknown };
+    return c.json(await decidePackingProposal(deps.db, c.req.param("key"), body.decision, deps.now()));
+  });
+
+  app.get("/packing/files", async (c) => c.json(await getPackingFiles(deps.db)));
+
+  app.put("/packing/files", async (c) => c.json(await setPackingFiles(deps.db, await c.req.json().catch(() => ({})))));
 
   /** The offline guide, as the one file that goes on the phone. ?download=1 saves it. */
   app.get("/trips/:id/guide", async (c) => {

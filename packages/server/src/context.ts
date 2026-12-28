@@ -1,4 +1,4 @@
-import { ALL_MIGRATIONS, type Deps } from "@travel-hub/core";
+import { ALL_MIGRATIONS, type Deps, openMeteo } from "@travel-hub/core";
 import { migrate } from "@travel-hub/watch";
 import { fetchPage } from "./fetchPage.ts";
 import { createKeychainStore } from "./keychain.ts";
@@ -34,11 +34,18 @@ export async function openContext(opts: { log?: (line: string) => void } = {}): 
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     log: opts.log,
     fetchPage,
+    weather: openMeteo(getJson, () => new Date()),
     lock: () => acquireCheckLock(paths.lock),
   };
   const trips = tripsRoot(paths.root);
   if (trips) deps.notebook = fsNotebookStore(trips);
   return { deps, paths, secrets, topic, close: db.close };
+}
+
+async function getJson(url: string): Promise<unknown> {
+  const r = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { "User-Agent": "travel-hub" } });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
 }
 
 export const subscribeUrl = (topic: string) => `${ntfyServer()}/${topic}`;
