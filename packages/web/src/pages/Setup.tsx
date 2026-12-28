@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, DEMO } from "../api.ts";
+import { PackingFilesForm } from "../components/Packing.tsx";
 import { Card, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
 import { DemoSetup } from "../demo/DemoSetup.tsx";
 import { ago, moment } from "../lib/format.ts";
@@ -145,6 +146,10 @@ function HubSetup() {
         <Row label="Who's traveling" ok={null}>
           The names the travel team plans for. The desk and trip pages offer them when you answer a question or leave a note.
           <People />
+        </Row>
+        <Row label="Packing lists" ok={null}>
+          Two Markdown files in your trips folder: what you pack, and the gear you own. Each trip's Packing tab starts from them. The hub reads them and never changes them.
+          <PackingFilesForm />
         </Row>
         <Wake />
         <Row label="Claude" ok={null}>

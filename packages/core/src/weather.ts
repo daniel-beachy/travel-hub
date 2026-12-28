@@ -136,7 +136,9 @@ export async function refreshWeather(deps: Pick<Deps, "db" | "now" | "timeZone" 
     if (same && old.usual_at === null && old.error === null && old.spot === null && since(old.tried_at) < UNKNOWN_MS) continue;
 
     const inside = (d: WeatherDay) => d.date >= p.from && d.date <= p.to;
-    const next: PlaceWeather = { leg_id: p.leg_id, asked, spot: same ? old.spot : null, days: old?.days.filter(inside) ?? [], source: { label: source.label, url: source.url }, usual_at: same ? old.usual_at : null, forecast_at: same ? old.forecast_at : null, tried_at: at, error: null };
+    // Other dates in the same town: its days still hold until the new ones are in. Another town: start over.
+    const town = same || (!!old && JSON.stringify((JSON.parse(old.asked) as unknown[]).slice(0, 2)) === JSON.stringify([p.names, p.country]));
+    const next: PlaceWeather = { leg_id: p.leg_id, asked, spot: town ? old!.spot : null, days: town ? old!.days.filter(inside) : [], source: { label: source.label, url: source.url }, usual_at: same ? old.usual_at : null, forecast_at: same ? old.forecast_at : null, tried_at: at, error: null };
     /** Put new days in: a forecast replaces usual weather, and usual weather never replaces a forecast. */
     const add = (days: WeatherDay[], kind: WeatherKind) => {
       const kept = new Map(next.days.filter((d) => (kind === "forecast" ? d.kind === "usual" || d.date < day : d.kind === "forecast")).map((d) => [d.date, d]));
@@ -146,8 +148,9 @@ export async function refreshWeather(deps: Pick<Deps, "db" | "now" | "timeZone" 
     try {
       next.spot ??= await source.locate(p.names, p.country);
       if (next.spot && wantsUsual) {
+        const found = await source.usual(next.spot, p.from, p.to);
         if (!same) next.days = [];
-        add(await source.usual(next.spot, p.from, p.to), "usual");
+        add(found, "usual");
         next.usual_at = at;
       }
       if (next.spot && wantsForecast) {

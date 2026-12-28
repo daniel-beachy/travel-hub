@@ -6,6 +6,7 @@ import { BookingsTab, HotelFeedback, planAttention } from "../components/Booking
 import { CheckNowButton } from "../components/CheckNow.tsx";
 import { DealMark, dealWorthShowing, HotelLinks, HotelProfileView } from "../components/Deal.tsx";
 import { ExternalIcon } from "../components/icons.tsx";
+import { PackingTab } from "../components/Packing.tsx";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/Shell.tsx";
 import { readinessAttention } from "../components/Readiness.tsx";
 import { PlanTab, TeamTab, TierCards, useTeamCount } from "../components/TripTabs.tsx";
@@ -34,7 +35,7 @@ export function Trip() {
   const nonstop = params.get("nonstop") === "1";
   const sort = params.get("sort") === "total" ? "total" : "per_night";
   const tabParam = params.get("tab");
-  const tab = tabParam === "plan" || tabParam === "team" || tabParam === "bookings" ? tabParam : "prices";
+  const tab = tabParam === "plan" || tabParam === "team" || tabParam === "bookings" || tabParam === "packing" ? tabParam : "prices";
   const teamCount = useTeamCount(id);
   const setParam = (key: string, value: string) =>
     setParams(
@@ -91,6 +92,7 @@ export function Trip() {
           [
             ["prices", "Prices"],
             ["bookings", "Bookings"],
+            ["packing", "Packing"],
             ["plan", "Plan & research"],
             ["team", "Team"],
           ] as const
@@ -103,7 +105,13 @@ export function Trip() {
             className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13.5px] whitespace-nowrap max-sm:min-h-11 max-sm:px-2 ${tab === k ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"}`}
             onClick={() => setParam("tab", k === "prices" ? "" : k)}
           >
-            {label}
+            {k === "plan" ? (
+              <span>
+                Plan<span className="max-sm:hidden"> & research</span>
+              </span>
+            ) : (
+              label
+            )}
             {k === "bookings" && attention > 0 && (
               <span className="num rounded-full bg-alert px-1.5 text-[11px] font-semibold leading-[18px] text-panel" title="Things that need a look">
                 {attention}
@@ -115,6 +123,7 @@ export function Trip() {
       </div>
 
       {tab === "bookings" && <BookingsTab slug={trip.slug} plan={plan} readiness={readiness} />}
+      {tab === "packing" && <PackingTab slug={trip.slug} />}
       {tab === "plan" && <PlanTab slug={trip.slug} />}
       {tab === "team" && <TeamTab slug={trip.slug} />}
       {tab === "prices" && (
