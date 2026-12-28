@@ -109,7 +109,7 @@ const harbourThimble = picture(
 const saltButton = picture(
   "Drawing: two bicycles against a white wall, a blue door under pink flowers, and a small pool",
   [
-    rect(0, 0, 480, 240, "#cfe9ee"), circle(66, 44, 18, "#fff3cf"), rect(0, 40, 0, 0, "none"),
+    rect(0, 0, 480, 240, "#cfe9ee"), circle(66, 44, 18, "#fff3cf"),
     path("M330 92h150v110H330z", "#e7d3ae"), rect(330, 88, 150, 6, "#c9653f"), rect(118, 46, 212, 156, "#fffaf0"), rect(110, 40, 228, 9, "#c9653f"),
     rect(0, 104, 118, 98, "#f0dcb8"), rect(0, 98, 118, 7, "#c9653f"),
     ...[[142, 70], [212, 70], [282, 70], [282, 128]].map(([x, y]) => `${rect(x!, y!, 24, 32, "#2f6f94", 'rx="2"')}${rect(x! - 9, y!, 8, 32, "#5aa3c0")}${rect(x! + 25, y!, 8, 32, "#5aa3c0")}${line(`M${x! + 12} ${y}v32M${x} ${y! + 16}h24`, "#fffaf0", 2)}`),
@@ -164,7 +164,7 @@ const TOLD: Record<HotelOption["name"], Told> = {
   "Harbour Thimble House": {
     slug: "harbour", picture: harbourThimble, line: "The old harbor at your door, and breakfast on the roof.",
     good: ["In the middle of the old town", "Breakfast cooked to order, the best of the lot", "The terrace Maya loved"], less: ["No pool", "Four flights of stairs"],
-    where: "Old harbor, two minutes from the lighthouse walk", meals: "Breakfast", has: ["walk", "nocar", "quiet"], at: [640, 96, "middle", -20],
+    where: "Old harbor, two minutes from the lighthouse walk", meals: "Breakfast", has: ["walk", "nocar", "quiet"], at: [640, 96, "middle", -32],
   },
   "Salt Button Hotel": {
     slug: "salt", picture: saltButton, line: "Free bikes, a small pool, and a beach ten minutes away.",
@@ -190,17 +190,17 @@ const coast = (hotels: HotelOption[]) =>
       path("M0 118q50-6 78 14 20 26 66 24 44-2 60-30 40-20 96-10 40 14 88 8 60-14 118 0 44 10 70-8 14-16 40-12l6-12h30l4 14q30 4 50 0 50-10 94-2v166H0z", "var(--land)"),
       line("M0 118q50-6 78 14 20 26 66 24 44-2 60-30 40-20 96-10 40 14 88 8 60-14 118 0 44 10 70-8 14-16 40-12l6-12h30l4 14q30 4 50 0 50-10 94-2", "var(--sand)", 7),
       ...([[80, 214, 60], [250, 232, 80], [400, 210, 56], [730, 214, 70]] as const).map(([x, y, w]) => path(`M${x - w} ${y + 26}l${w}-40 ${w} 40z`, "var(--hill)")),
-      line("M150 176q120 20 240 0t230-34M620 142q10 40-10 76", "var(--road)", 3, 'stroke-dasharray="1 8"'),
+      line("M150 180q150 36 330 10 100-14 140-48M620 142q10 40-10 76", "var(--road)", 3, 'stroke-dasharray="1 8"'),
       ...range(7).map((i) => rect(604 + i * 11, 122 - (i % 3) * 5, 9, 14 + (i % 3) * 5, i % 2 ? "var(--roof)" : "var(--wall)")),
       `<text x="24" y="30" class="maplabel">Drawn from memory, not to scale</text>`,
       ...hotels.map((h, i) => {
         const [x, y, anchor, dy] = TOLD[h.name].at;
-        return `<a href="#${TOLD[h.name].slug}">${circle(x, y, 26, "transparent")}${path(`M${x} ${y + 16}q-15-15-15-24a15 15 0 0 1 30 0q0 9-15 24z`, "var(--pin)", 'stroke="var(--land)" stroke-width="2"')}<text x="${x}" y="${y - 3}" class="pin">${i + 1}</text><text x="${anchor === "end" ? x - 22 : x}" y="${y + dy}" text-anchor="${anchor}" class="mapname">${esc(h.name.replace(/ (Resort|House|Hotel|Apartments)$/, ""))}</text></a>`;
+        return `<a href="#${TOLD[h.name].slug}" aria-label="${i + 1}, ${esc(h.name)}"><g class="mark">${circle(x, y - 8, 26, "transparent")}${path(`M${x} ${y + 16}q-15-15-15-24a15 15 0 0 1 30 0q0 9-15 24z`, "var(--pin)", 'stroke="var(--land)" stroke-width="2"')}<text x="${x}" y="${y - 3}" class="pin">${i + 1}</text></g><text x="${anchor === "end" ? x - 22 : x}" y="${y + dy}" text-anchor="${anchor}" class="mapname">${esc(h.name.replace(/ (Resort|House|Hotel|Apartments)$/, ""))}</text></a>`;
       }),
     ].join(""),
     800,
     270,
-  );
+  ).replace('role="img"', 'role="group"');
 
 export function hotelsPage(o: { day: string; dates: string; nights: number; hotels: HotelOption[]; usd: (cents: number) => string; left_out: string[] }): string {
   const { hotels, usd } = o;
@@ -215,7 +215,7 @@ export function hotelsPage(o: { day: string; dates: string; nights: number; hote
 <h1>Four places to sleep in Chania</h1>
 <p class="lede">All four fit the brief and the same flights: ${esc(o.dates)}, ${o.nights} nights on Crete. <strong>We'd book Olive Comet Resort.</strong> It's on sale, and with every meal in the price the whole trip comes to ${esc(first.total)}, the least of the four.</p>
 </header>
-<div class="map">${coast(hotels)}</div>
+<div class="wrap map">${coast(hotels)}</div>
 <main class="wrap">
 <section aria-labelledby="wish">
 <h2 id="wish">What matters most?</h2>
@@ -231,7 +231,7 @@ ${hotels
 <div class="told">
 <h3><span class="no">${i + 1}</span>${esc(h.name)}</h3>
 <p>${esc(t.line)}</p>
-<p class="price"><strong>${esc(h.total)}</strong> <span class="small">the whole trip for two, ${esc(h.nightly)} a night</span></p>
+<p class="price"><strong>${esc(h.total)}</strong> <span class="small">the whole trip for two, <span class="nb">${esc(h.nightly)} a night</span></span></p>
 <ul>${t.good.map((g) => `<li class="yes">${esc(g)}</li>`).join("")}${t.less.map((g) => `<li class="but">${esc(g)}</li>`).join("")}</ul>
 ${h.verdicts.length ? `<p class="small">${h.verdicts.map((v) => `${esc(v.who)}: ${esc(v.verdict)}${v.note ? `. “${esc(v.note)}”` : "."}`).join("<br>")}</p>` : ""}
 </div>
@@ -272,11 +272,13 @@ h2{font-size:26px;margin-bottom:10px}
 h3{font-size:22px;display:flex;align-items:center;gap:10px}
 .top{padding-top:44px;padding-bottom:30px}
 .lede{font-size:18px;max-width:42em}
-.map svg{height:270px;max-width:none}
+.map svg{border-radius:14px}
+.mark{transform-box:fill-box;transform-origin:50% 92%}
 .maplabel{font-size:13px;fill:var(--soft)}
 .mapname{font-size:15px;font-weight:600;fill:var(--ink)}
 .pin{font-size:15px;font-weight:700;fill:var(--land);text-anchor:middle}
 section{margin-top:44px;max-width:46em}
+section p+p{margin-top:8px}
 .wishes{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .wishes button{border:1.5px solid var(--edge);background:var(--card);border-radius:99px;padding:9px 16px;min-height:44px}
 .wishes button[aria-pressed=true]{background:var(--key);border-color:var(--key);color:var(--key-ink)}
@@ -287,6 +289,7 @@ article.off{opacity:.38}
 .told{padding:18px 20px 20px;display:grid;gap:10px}
 .no{flex:none;width:26px;height:26px;border-radius:50%;background:var(--pin);color:var(--card);font:700 14px/26px ui-sans-serif,system-ui,sans-serif;text-align:center}
 .price strong{font-size:26px;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.nb{white-space:nowrap}
 .told ul{list-style:none;padding:0;display:grid;gap:5px;font-size:15px}
 .told li{padding-left:22px;position:relative}
 .told li::before{position:absolute;left:2px;font-weight:700}
@@ -306,7 +309,8 @@ td.food{border-radius:0 4px 4px 0}
 td.food[style="--share:0"]{display:none}
 td.sum{order:1;flex:0 0 auto;font-weight:700}
 tbody tr::after{content:"";order:1;flex-basis:100%}
-footer{margin-top:48px;padding-top:18px;padding-bottom:40px;border-top:1px solid var(--edge)}
+footer.wrap{margin-top:48px;padding-top:18px;padding-bottom:40px;border-top:1px solid var(--edge)}
+@media(max-width:640px){.mapname{display:none}.maplabel{font-size:27px}.mark{transform:scale(1.7)}}
 @media(prefers-reduced-motion:reduce){article{transition:none}}`;
 
   const script = `const said=document.getElementById("said"),was=said.textContent,wishes=[...document.querySelectorAll("[data-wish]")];
@@ -318,7 +322,7 @@ for(const b of wishes)b.addEventListener("click",()=>{
     a.classList.toggle("off",!ok);
     if(ok)left.push(a.querySelector("h3").lastChild.textContent);
   }
-  said.textContent=!want.length?was:left.length?left.join(" and ")+(left.length>1?" have":" has")+(want.length>1?" all of that.":" that."):"None of the four has all of that. Take one back.";
+  said.textContent=!want.length?was:left.length?[left.slice(0,-1).join(", "),left.at(-1)].filter(Boolean).join(" and ")+(left.length>1?" have":" has")+(want.length>1?" all of that.":" that."):"None of the four has all of that. Take one back.";
 });
 // The map's pins: a page opened from memory can't follow "#name" links by itself in every browser.
 for(const a of document.querySelectorAll('.map a'))a.addEventListener("click",e=>{e.preventDefault();document.getElementById(a.getAttribute("href").slice(1)).scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"})});`;
@@ -328,21 +332,23 @@ for(const a of document.querySelectorAll('.map a'))a.addEventListener("click",e=
 // ==== Three ways to see the northern lights ====
 
 const ridge = (seed: string, y: number, up: number, w: number, h: number, step: number) => `M0 ${h}V${y}${range(Math.ceil(w / step) + 1).map((i) => `L${i * step} ${n(y - chance(`${seed}${i}`) * up)}`).join("")}V${h}z`;
-/** A curtain of light: a wavy ribbon along its lower edge, fading upward. */
-const curtain = (seed: string, y: number, tall: number, fill: string, cls: string) => {
-  const xs = range(13).map((i) => i * 100 - 100);
-  const low = xs.map((x, i) => [x, n(y + Math.sin(i * 0.9 + chance(seed) * 6) * 26 + spot(`${seed}${i}`, -10, 10))] as const);
-  const smooth = (pts: (readonly [number, number])[]) => pts.slice(1).map(([x, py], i) => { const [px, pp] = pts[i]!; const m = (px + x) / 2; return `C${m} ${pp} ${m} ${py} ${x} ${py}`; }).join("");
-  const high = low.map(([x, py]) => [x, n(py - tall)] as const).reverse();
-  return `<path class="${cls}" d="M${low[0]![0]} ${low[0]![1]}${smooth(low)}L${high[0]![0]} ${high[0]![1]}${smooth(high)}z" fill="url(#${fill})"/>`;
-};
+/** A curtain of light: upright rays, side by side along a slow wave, each fading upward. */
+const curtain = (seed: string, y: number, tall: number, fill: string, cls: string) =>
+  `<g class="${cls}">${range(76)
+    .map((i) => {
+      const x = i * 16 - 110;
+      const foot = y + Math.sin(i * 0.11 + chance(seed) * 6) * 34 + Math.sin(i * 0.31) * 9;
+      const h = tall * (0.45 + 0.55 * Math.abs(Math.sin(i * 0.17 + chance(`${seed}s`) * 6))) * (0.75 + chance(`${seed}${i}`) * 0.25);
+      return rect(x, foot - h, 17, h, `url(#${fill})`, `opacity="${n(0.35 + 0.65 * chance(`${seed}o${i}`))}"`);
+    })
+    .join("")}</g>`;
 
 const sky = picture(
   "Drawing: green and violet northern lights over snowy mountains and a small harbor town",
   [
-    `<defs><linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#070b1d"/><stop offset="1" stop-color="#17324a"/></linearGradient>${([["green", "#5cf2a8"], ["teal", "#3fd0c4"], ["violet", "#a77bf0"]] as const).map(([id, c]) => `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity="0"/><stop offset=".78" stop-color="${c}" stop-opacity=".55"/><stop offset=".94" stop-color="${c}" stop-opacity=".8"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>`).join("")}<filter id="soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="7"/></filter><filter id="fog" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs>`,
+    `<defs><linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#070b1d"/><stop offset="1" stop-color="#17324a"/></linearGradient>${([["green", "#5cf2a8"], ["teal", "#3fd0c4"], ["violet", "#a77bf0"]] as const).map(([id, c]) => `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity="0"/><stop offset=".6" stop-color="${c}" stop-opacity=".22"/><stop offset=".9" stop-color="${c}" stop-opacity=".85"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>`).join("")}<filter id="soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5 3"/></filter><filter id="fog" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs>`,
     rect(0, 0, 1000, 420, "url(#night)"), `<g class="starry">${stars("polar", 130, 1000, 270)}</g>`,
-    `<g class="aurora" filter="url(#soft)">${curtain("v", 150, 150, "violet", "c1")}${curtain("g", 205, 190, "green", "c2")}${curtain("t", 245, 130, "teal", "c3")}</g>`,
+    `<g class="aurora" filter="url(#soft)">${curtain("v", 175, 170, "violet", "c1")}${curtain("t", 270, 150, "teal", "c3")}${curtain("g", 235, 210, "green", "c2")}</g>`,
     `<g class="clouds" filter="url(#fog)">${range(18).map((i) => `<ellipse class="${i % 2 ? "some" : "more"}" cx="${spot(`kx${i}`, 0, 1000)}" cy="${spot(`ky${i}`, 20, 230)}" rx="${spot(`kr${i}`, 110, 210)}" ry="${spot(`kh${i}`, 28, 60)}" fill="#33435a"/>`).join("")}</g>`,
     path(ridge("far", 300, 90, 1000, 420, 62), "#24405a"), path(ridge("mid", 330, 70, 1000, 420, 48), "#c9dbe8", 'opacity=".9"'), path(ridge("near", 352, 46, 1000, 420, 40), "#8fb0c8"),
     rect(0, 356, 1000, 64, "#0d1c30"),
@@ -471,7 +477,7 @@ article{background:var(--card);border:1px solid var(--edge);border-radius:14px;o
 dl{margin:0;font-size:14px;display:grid;gap:8px;border-top:1px solid var(--edge);padding-top:12px}
 dt{color:var(--soft)}
 dd{margin:0}
-footer{margin-top:44px;padding-top:18px;padding-bottom:40px;border-top:1px solid var(--edge)}
+footer.wrap{margin-top:44px;padding-top:18px;padding-bottom:40px;border-top:1px solid var(--edge)}
 .aurora,.clouds ellipse,.starry{transition:opacity .8s}
 .clouds ellipse{opacity:0}
 [data-sky=patchy] .some,[data-sky=overcast] .clouds ellipse{opacity:.93}
@@ -479,10 +485,10 @@ footer{margin-top:44px;padding-top:18px;padding-bottom:40px;border-top:1px solid
 [data-sky=overcast] .aurora{opacity:.12}
 [data-sky=overcast] .starry{opacity:.1}
 @keyframes sway{from{transform:translateX(-26px) scaleY(.94)}to{transform:translateX(26px) scaleY(1.05)}}
-.aurora path{animation:sway 11s ease-in-out infinite alternate;transform-origin:50% 60%}
+.aurora g{animation:sway 11s ease-in-out infinite alternate;transform-origin:50% 60%}
 .aurora .c2{animation-duration:15s;animation-direction:alternate-reverse}
 .aurora .c3{animation-duration:19s}
-@media(prefers-reduced-motion:reduce){.aurora path{animation:none}.aurora,.clouds ellipse,.starry{transition:none}}`;
+@media(prefers-reduced-motion:reduce){.aurora g{animation:none}.aurora,.clouds ellipse,.starry{transition:none}}`;
 
   const script = `const all=[...document.querySelectorAll("[data-night]")];
 for(const b of all)b.addEventListener("click",()=>{
