@@ -60,9 +60,11 @@ export interface DeskTrip {
 export async function agencyDesk(deps: Pick<Deps, "db" | "now" | "timeZone" | "notebook">) {
   const now = deps.now();
   const day = today(deps);
-  const findings = await listFindings(deps.db, now, { limit: 300, time_zone: deps.timeZone });
-  const questions = await listQuestions(deps.db, { status: "open" });
   const trips = (await listTrips(deps.db)).filter((t) => t.status === "planning" || t.status === "booked");
+  // Nothing about a trip that's done or archived needs anyone; what belongs to no trip always shows.
+  const live = (x: { trip_id: number | null }) => x.trip_id === null || trips.some((t) => t.id === x.trip_id);
+  const findings = (await listFindings(deps.db, now, { limit: 300, time_zone: deps.timeZone })).filter(live);
+  const questions = (await listQuestions(deps.db, { status: "open" })).filter(live);
   const runs = await listRuns(deps.db, { since: new Date(now.getTime() - 30 * 86400_000).toISOString(), limit: 500 });
   const tripName = new Map(trips.map((t) => [t.id, { slug: t.slug, name: t.name }]));
 
