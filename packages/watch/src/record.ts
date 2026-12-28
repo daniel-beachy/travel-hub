@@ -45,7 +45,7 @@ export async function recordQuotes(
     for (const q of run.quotes) {
       const before = await first<SeriesBefore & { label: string | null }>(
         db,
-        "SELECT low_cents, last_price_cents, observations, label FROM series WHERE watch_id = ? AND series = ?",
+        "SELECT low_cents, last_price_cents, observations, target_alerted_cents, label FROM series WHERE watch_id = ? AND series = ?",
         [watch.id, q.series],
       );
       const detail = q.detail === undefined ? null : JSON.stringify(q.detail);
@@ -92,6 +92,10 @@ export async function recordQuotes(
       const target = targetFor(q.series, targets, watch.target_cents);
       // A quiet series (a hotel off the shortlist) still trips a target set on it specifically.
       const hits = evaluateSeries(before, q.price_cents, target?.target_cents ?? null, rule).filter((h) => !q.quiet || (h.kind === "below_target" && target?.series_specific));
+      const reached = hits.find((h) => h.kind === "below_target");
+      if (reached) await setAlerted(db, watch.id, q.series, reached.target_cents, reached.price_cents);
+      // Only a real price above the target makes it ready to alert again; a check that found none says nothing.
+      else if (before?.target_alerted_cents != null && q.price_cents !== null && q.price_cents > (target?.target_cents ?? 0)) await setAlerted(db, watch.id, q.series, null, null);
       for (const hit of hits) {
         if (hit.kind === "new_low") {
           alerts.push(
@@ -135,6 +139,9 @@ export async function recordQuotes(
     return { check_id: checkId, alerts };
   });
 }
+
+const setAlerted = (db: SqlDriver, watchId: number, series: string, target: number | null, price: number | null) =>
+  db.run("UPDATE series SET target_alerted_cents = ?, target_alerted_price_cents = ? WHERE watch_id = ? AND series = ?", [target, price, watchId, series]);
 
 /** After this many failures in a row, a watch raises one `watch_error` alert. */
 export const ERROR_ALERT_AFTER = 3;

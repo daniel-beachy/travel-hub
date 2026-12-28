@@ -6,6 +6,7 @@ import {
   listSeries,
   listSeriesTargets,
   listWatches,
+  patternCovers,
   pricesSince,
   seriesHistory,
   setActive,
@@ -918,9 +919,9 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   {
     name: "set_target",
     description:
-      "A tripwire: an instant phone alert (below_target) when a price crosses to or below target_cents. Targets push even when the trip pushes only important alerts. " +
+      "A tripwire: an instant phone alert (below_target) when a price is at or below target_cents: once, at the next check if it already is, and again only after the price has been above it. Targets push even when the trip pushes only important alerts. " +
       "With series, it applies to one series (a route and day like \"PDX-CUN-2027-03-03\", whole party; or a hotel stay \"HOTEL_KEY|check-in|check-out\", whole stay before taxes) or to every series matching a prefix ending in * (\"PDX-CUN-*\", \"HOTEL_KEY|*\"); it works on hotels off the shortlist too. " +
-      "Without series, it sets the watch-wide target for every series. target_cents null clears it. note (optional) is shown in the alert. Series names come from trip_overview, price_history or changes_since; watch ids from list_watches.",
+      "matches says how many of the watch's prices the target covers; a warning means none, usually a misspelled series. Without series, it sets the watch-wide target for every series. target_cents null clears it. note (optional) is shown in the alert. Series names come from trip_overview, price_history or changes_since; watch ids from list_watches.",
     inputSchema: {
       type: "object",
       properties: {
@@ -937,13 +938,22 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
       const target = v === null ? null : int(args, "target_cents", 0, 1, 1e9);
       const id = int(args, "watch_id", 0, 1, 1e9);
       const series = str(args, "series");
+      const known = (await listSeries(deps.db, id)).map((s) => s.series);
+      /** How many of the watch's prices the target covers, and a warning when that's none. */
+      const reach = (matches: number) => ({
+        matches,
+        ...(matches === 0 && target !== null
+          ? { warning: known.length ? `No price on this watch matches, so this target can't alert until one does. Series names are case-sensitive and look like ${known[0]}` : "This watch has no prices yet; the target applies to those the first check finds" }
+          : {}),
+      });
       if (series) {
+        const matches = known.filter((s) => patternCovers(series.trim(), s)).length;
         const targets = await setSeriesTarget(deps.db, id, series, target, str(args, "note") ?? null, deps.now());
         const w = await getWatch(deps.db, id);
-        return { id: w.id, label: w.label, watch_target_cents: w.target_cents, series_targets: targets.map((t) => ({ series: t.pattern, target_cents: t.target_cents, note: t.note })) };
+        return { id: w.id, label: w.label, watch_target_cents: w.target_cents, series_targets: targets.map((t) => ({ series: t.pattern, target_cents: t.target_cents, note: t.note })), ...reach(matches) };
       }
       const w = await setTarget(deps.db, id, target, deps.now());
-      return { id: w.id, label: w.label, target_cents: w.target_cents };
+      return { id: w.id, label: w.label, target_cents: w.target_cents, ...reach(known.length) };
     },
   },
   {
