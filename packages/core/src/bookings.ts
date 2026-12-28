@@ -1,7 +1,7 @@
 import { first, formatMoney, InvalidInput, NotFound, type SqlDriver } from "@travel-hub/watch";
 import { addDays, dateSpan, daysBetween, isDate, shortDate } from "./dates.ts";
 import { rebaseTrip } from "./tripAlerts.ts";
-import { gapNote, MEALS, type Meals, settleBookedWatches, type Trip, type TripSpec } from "./trips.ts";
+import { gapNote, MEALS, type Meals, settleWatches, type Trip, type TripSpec } from "./trips.ts";
 
 /**
  * What the owners booked for a trip: flights, the stay, a car, a course. One row
@@ -163,7 +163,9 @@ export function validateBooking(trip: Trip, input: BookingInput, cur?: BookingFi
   if (!LOCAL.test(b.starts) || !isDate(dateOf(b.starts))) fail("starts must be local YYYY-MM-DD or YYYY-MM-DDTHH:MM (departure, check-in or start)");
   if (input.ends !== undefined) set("ends", input.ends === null ? null : String(input.ends).trim() || null);
   if (b.ends !== null && (!LOCAL.test(b.ends) || !isDate(dateOf(b.ends)))) fail("ends must be local YYYY-MM-DD or YYYY-MM-DDTHH:MM (arrival, check-out or end)");
-  if (b.ends !== null && dateOf(b.ends) < dateOf(b.starts)) fail("ends is before starts");
+  // A flight east across the date line can land on the calendar day before it left.
+  if (b.ends !== null && dateOf(b.ends) < (b.kind === "flight" ? addDays(dateOf(b.starts), -1) : dateOf(b.starts)))
+    fail(b.kind === "flight" ? "ends is before starts (a flight across the date line can land one calendar day earlier, not more)" : "ends is before starts");
   if (input.price_cents !== undefined) {
     const p = input.price_cents;
     if (p !== null && (typeof p !== "number" || !Number.isInteger(p) || p < 0)) fail("price_cents must be whole cents, 0 or more (everything paid, for the whole party)");
@@ -264,7 +266,7 @@ export async function saveBooking(db: SqlDriver, trip: Trip, input: BookingInput
     const { kind, status, starts, ends, ...data } = b;
     await db.run("UPDATE bookings SET kind = ?, status = ?, starts = ?, ends = ?, data = ?, updated_at = ? WHERE id = ?", [kind, status, starts, ends, JSON.stringify(data), ts, cur.id]);
     await rebaseTrip(db, trip, now);
-    await settleBookedWatches(db, trip, now, timeZone);
+    await settleWatches(db, trip, now, timeZone);
     return getBooking(db, cur.id);
   }
   const b = validateBooking(trip, input);
@@ -275,7 +277,7 @@ export async function saveBooking(db: SqlDriver, trip: Trip, input: BookingInput
   });
   // What was paid replaces the watched price in the trip's total: not a price that moved.
   await rebaseTrip(db, trip, now);
-  await settleBookedWatches(db, trip, now, timeZone);
+  await settleWatches(db, trip, now, timeZone);
   return saved;
 }
 
@@ -438,7 +440,13 @@ export function tripPlan(trip: Trip, all: Booking[], today: string): TripPlan {
     const lastDay = anchors.at(-1)!;
     for (let n = firstNight; n < lastDay; n = addDays(n, 1)) {
       const covering = bookings.filter((b) => b.kind === "stay" && dateOf(b.starts) <= n && n < dateOf(b.ends!));
-      if (covering.length > 1) doubled.push(n);
+      // Flying back across the date line lives a day twice: a night on each side of it.
+      const twice = bookings.some((b) => b.kind === "flight" && arrive(b) <= n && n < depart(b));
+      if (covering.length > (twice ? 2 : 1)) doubled.push(n);
+      if (covering[0] && covering[1] && twice) {
+        nightOf.set(n, { label: `${covering[0].title}, then ${covering[1].title}`, booked: true, booking_id: covering[0].id });
+        continue;
+      }
       if (covering[0]) {
         nightOf.set(n, { label: covering[0].title, booked: true, booking_id: covering[0].id });
         continue;
@@ -504,7 +512,7 @@ export function tripPlan(trip: Trip, all: Booking[], today: string): TripPlan {
       if (b.ends) {
         const stay = b.leg_id ? stayAfter(b.leg_id) : undefined;
         const how = stay && b.to ? stay.ground_notes?.[b.to] : undefined;
-        add(arrive(b), { time: t1, kind: b.kind, text: `Land at ${b.to ?? "destination"}`, detail: how ? `Then ${how}` : undefined, booking_id: b.id, booked: true });
+        add(arrive(b), { time: t1, kind: b.kind, text: `Land at ${b.to ?? "destination"}`, detail: [arrive(b) < depart(b) ? "The day before it leaves: it crosses the date line" : null, how ? `Then ${how}` : null].filter(Boolean).join(". ") || undefined, booking_id: b.id, booked: true });
       }
     } else if (b.kind === "stay") {
       add(dateOf(b.starts), { time: t0, kind: b.kind, text: `Check in: ${b.title}`, detail: [b.room, b.meals === "all_inclusive" ? "all-inclusive" : b.meals === "breakfast" ? "breakfast included" : null].filter(Boolean).join(" · ") || undefined, booking_id: b.id, booked: true });

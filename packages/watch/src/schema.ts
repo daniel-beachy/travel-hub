@@ -136,4 +136,12 @@ UPDATE series SET target_alerted_cents = NULL, target_alerted_price_cents = NULL
     id: "watch:0007_paused",
     sql: "ALTER TABLE watches ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;",
   },
+  {
+    // Why a watch is off, and how many searches each check made (a trip's dates run out one by one).
+    id: "watch:0008_dates_pass",
+    sql: `
+ALTER TABLE watches ADD COLUMN off_reason TEXT;
+ALTER TABLE checks ADD COLUMN searches INTEGER;
+`,
+  },
 ];

@@ -12,8 +12,12 @@ export function dayAt(at: Date, timeZone?: string): string {
 /** Today where the owner is. A deadline ends with the owner's day, not at midnight UTC. */
 export const today = (deps: { now: () => Date; timeZone?: string }): string => dayAt(deps.now(), deps.timeZone);
 
+/** A day that exists, as YYYY-MM-DD. */
 export function isDate(s: unknown): s is string {
-  return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  // February 30 parses, as March 2.
+  const at = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === s;
 }
 
 export function addDays(date: string, days: number): string {
@@ -23,6 +27,9 @@ export function addDays(date: string, days: number): string {
 export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);
 }
+
+/** Said of a watch with no day left to search. */
+export const DATES_PASSED = "Every date it watches has passed";
 
 /** Every date from `from` to `to`, inclusive. */
 export function dateRange(from: string, to: string): string[] {

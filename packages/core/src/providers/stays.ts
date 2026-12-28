@@ -1,5 +1,5 @@
-import { InvalidInput, type Provider, type Quote } from "@travel-hub/watch";
-import { daysBetween, isDate, shortDate } from "../dates.ts";
+import { InvalidInput, NothingToCheck, type Provider, type Quote } from "@travel-hub/watch";
+import { DATES_PASSED, daysBetween, isDate, shortDate, today } from "../dates.ts";
 import type { Deps } from "../deps.ts";
 
 export interface StayOption {
@@ -153,9 +153,9 @@ const GIVE_UP_AFTER = 4;
 /**
  * One quote per hotel per (check-in, check-out): the stay's total at Google's
  * nightly price. Only shortlisted hotels can alert; the rest are recorded
- * quietly for the trip ranking.
+ * quietly for the trip ranking. Check-ins that are over aren't searched.
  */
-export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provider {
+export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log" | "now" | "timeZone">): Provider {
   return async (raw) => {
     const p = raw as unknown as StayWatchParams;
     const shortlist = new Set(p.shortlist ?? []);
@@ -187,7 +187,9 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provi
         return [];
       }
     };
-    for (const pair of p.pairs) {
+    const pairs = p.pairs.filter((x) => x.check_in >= today(deps));
+    if (p.pairs.length && !pairs.length) throw new NothingToCheck(DATES_PASSED);
+    for (const pair of pairs) {
       const seen = new Set<string>();
       const push = (o: StayOption) => {
         if (seen.has(o.key)) return;
@@ -209,7 +211,7 @@ export function stayProvider(deps: Pick<Deps, "tools" | "sleep" | "log">): Provi
     }
     if (quotes.length === 0 && errors.length > 0) throw new Error(errors.slice(0, 3).join("; "));
     if (errors.length) deps.log?.(`  ${errors.length} stay searches failed${refused >= GIVE_UP_AFTER ? "; Google asked to slow down, so the rest waits for the next check" : ""}: ${errors[0]}`);
-    return { provider: "stays", quotes, failed };
+    return { provider: "stays", quotes, failed, searches: pairs.length };
   };
 }
 

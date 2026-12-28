@@ -544,7 +544,7 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
       for (const r of rows) {
         const s = parseFlightSeries(r.series);
         const d = r.last_detail as FlightDetail | null;
-        if (!s || !leg.from.includes(s.from) || !leg.to.includes(s.to) || s.date < leg.dates.from || s.date > leg.dates.to) continue;
+        if (!s || !leg.from.includes(s.from) || !leg.to.includes(s.to) || s.date < leg.dates.from || s.date > leg.dates.to || fresh.past(s.date)) continue;
         seen.add(r.series);
         // Older checks stored fares before the layover limit existed: re-pick within it.
         const picked = d?.best ? pickWithin(storedOptions(d), legLayoverLimit(trip.spec, leg), legTimes(leg)) : null;
@@ -557,7 +557,7 @@ export async function loadRankInputs(db: SqlDriver, trip: Trip): Promise<RankInp
         if (fresh.older(r)) kept.push(r.last_seen_at);
       }
       const params = w.params as { from: string[]; to: string[]; dates: string[] };
-      for (const date of params.dates ?? [])
+      for (const date of (params.dates ?? []).filter((d) => !fresh.past(d)))
         for (const from of params.from ?? [])
           for (const to of params.to ?? []) {
             const key = `${from}-${to}-${date}`;

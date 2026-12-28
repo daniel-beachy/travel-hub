@@ -23,6 +23,8 @@ export interface ProviderRun {
    * whatever it finds, the part of the series after the listing's own key and "|". See `covers`.
    */
   failed?: string[];
+  /** How many searches the run set out to make, so a check of fewer dates isn't taken for a source that's breaking. */
+  searches?: number;
 }
 
 /** Fetches the current prices for one watch. One provider per watch kind. */
@@ -44,6 +46,8 @@ export interface Watch {
   active: boolean;
   /** What it belongs to (a trip) wants it checked. */
   wanted: boolean;
+  /** Why it isn't wanted, when there's more to say than its trip's status, e.g. its dates have passed. */
+  off_reason: string | null;
   /** The owner paused it; only the owner resumes it. */
   paused: boolean;
   created_at: string;

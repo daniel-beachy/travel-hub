@@ -24,9 +24,13 @@ export interface WatchInput {
   min_drop_pct?: number | null;
   /** Whether its owner (a trip) wants it checked. Never touches a pause. */
   active?: boolean;
+  /** Why it isn't wanted, if `active` is false. */
+  off_reason?: string | null;
   /** The params that decide what a price means (e.g. "passengers"). When one changes, older prices stop counting. */
   terms?: string[];
 }
+
+const offReason = (input: WatchInput) => (input.active === false ? (input.off_reason ?? null) : null);
 
 export async function getWatch(db: SqlDriver, id: number): Promise<Watch> {
   const r = await first<WatchDbRow>(db, "SELECT * FROM watches WHERE id = ?", [id]);
@@ -91,7 +95,7 @@ export async function upsertWatch(db: SqlDriver, input: WatchInput, now: Date): 
     const changed = existing.params !== params;
     await db.run(
       `UPDATE watches SET kind = ?, label = ?, params = ?, interval_minutes = ?, min_drop_cents = ?, min_drop_pct = ?,
-         active = ?, updated_at = ?, next_check_at = CASE WHEN ? THEN ? ELSE next_check_at END
+         active = ?, off_reason = ?, updated_at = ?, next_check_at = CASE WHEN ? THEN ? ELSE next_check_at END
        WHERE id = ?`,
       [
         input.kind,
@@ -101,6 +105,7 @@ export async function upsertWatch(db: SqlDriver, input: WatchInput, now: Date): 
         input.min_drop_cents ?? null,
         input.min_drop_pct ?? null,
         input.active === false ? 0 : 1,
+        offReason(input),
         ts,
         changed ? 1 : 0,
         ts,
@@ -113,8 +118,8 @@ export async function upsertWatch(db: SqlDriver, input: WatchInput, now: Date): 
     return getWatch(db, existing.id);
   }
   await db.run(
-    `INSERT INTO watches (namespace, kind, label, params, owner_ref, interval_minutes, target_cents, min_drop_cents, min_drop_pct, active, created_at, updated_at, next_check_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO watches (namespace, kind, label, params, owner_ref, interval_minutes, target_cents, min_drop_cents, min_drop_pct, active, off_reason, created_at, updated_at, next_check_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.namespace,
       input.kind,
@@ -126,6 +131,7 @@ export async function upsertWatch(db: SqlDriver, input: WatchInput, now: Date): 
       input.min_drop_cents ?? null,
       input.min_drop_pct ?? null,
       input.active === false ? 0 : 1,
+      offReason(input),
       ts,
       ts,
       ts,
@@ -171,7 +177,8 @@ export async function setPaused(db: SqlDriver, id: number, paused: boolean, now:
 }
 
 /** What a watch belongs to (a trip) wants it checked, or no longer does. A pause stays as it is. */
-export async function setWanted(db: SqlDriver, id: number, wanted: boolean, now: Date): Promise<Watch> {
+export async function setWanted(db: SqlDriver, id: number, wanted: boolean, now: Date, why: string | null = null): Promise<Watch> {
+  await db.run("UPDATE watches SET off_reason = ? WHERE id = ?", [wanted ? null : why, id]);
   return setFlag(db, id, "active", wanted, wanted, now);
 }
 
@@ -191,7 +198,7 @@ export async function retireWatches(db: SqlDriver, namespace: string, ownerPrefi
   let n = 0;
   for (const r of rows) {
     if (keep.includes(r.owner_ref)) continue;
-    await db.run("UPDATE watches SET active = 0, updated_at = ? WHERE id = ?", [now.toISOString(), r.id]);
+    await db.run("UPDATE watches SET active = 0, off_reason = NULL, updated_at = ? WHERE id = ?", [now.toISOString(), r.id]);
     n++;
   }
   return n;

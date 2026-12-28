@@ -174,7 +174,7 @@ export function WatchPage() {
                 {watch.active ? "Pause this watch" : "Resume this watch"}
               </button>
             ) : (
-              <p className="text-[12.5px] text-muted sm:pb-1.5">Off: its trip is booked, done or archived, or no longer has this part.</p>
+              <p className="text-[12.5px] text-muted sm:pb-1.5">Off: {watch.off_reason ? `${watch.off_reason[0]!.toLowerCase()}${watch.off_reason.slice(1)}. New dates on the trip turn it back on.` : "its trip is booked, done or archived, or no longer has this part."}</p>
             )}
             {saveError && (
               <span role="alert" className="text-[12px] text-alert sm:pb-1.5">

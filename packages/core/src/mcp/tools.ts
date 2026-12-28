@@ -772,7 +772,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
     description:
       "Record something the owners booked for a trip, or change one (pass id). Record each booking when its confirmation comes in, from the email; the trip's bookings.md keeps the long form. " +
       "Booked parts are then fixed in trip_overview's ranking at what was paid, and trip_plan checks everything fits. " +
-      "Fields: kind (flight, stay, car, transfer, activity, other), title (e.g. 'Hotel Las Palmas' or 'Alaska 1234 SEA → LAX'), starts and ends in local time at that place (YYYY-MM-DD or YYYY-MM-DDTHH:MM: departure and arrival, check-in and check-out), " +
+      "Fields: kind (flight, stay, car, transfer, activity, other), title (e.g. 'Hotel Las Palmas' or 'Alaska 1234 SEA → LAX'), starts and ends in local time at that place (YYYY-MM-DD or YYYY-MM-DDTHH:MM: departure and arrival, check-in and check-out; a flight across the date line may land the calendar day before it leaves), " +
       "price_cents (everything paid for the whole party, taxes and fees due at the hotel included), currency, trip_price_cents (only when currency isn't the trip's: what it came to in the trip's currency, e.g. from the card statement; without it the booking isn't counted in totals and raises no beats_booking; changing price_cents or currency clears it), refundable_until (last day of free cancellation; null if non-refundable), provider, confirmation, link, contact, notes. " +
       "A flight: leg_id (the spec leg), from, to, airline (2-letter code), flight_numbers ('AS 1234, AS 567'); a ticket covering several legs is one booking per leg with the price on the first and 0 on the rest. " +
       "A stay: stay_id (the spec stay), hotel_key (from trip_overview), meals, room; beat { meals?: plans that count as like for like (default the booked plan), min_saving_cents?: margin to beat (default $50) }. " +
@@ -880,6 +880,7 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
           kind: w.kind,
           active: w.active,
           paused: w.paused,
+          off_reason: w.off_reason ?? undefined,
           target_cents: w.target_cents,
           every_minutes: w.interval_minutes,
           last_checked_at: w.last_checked_at,
@@ -991,12 +992,12 @@ Legs are one-way and in order; a stay sits between two consecutive legs. Pass th
   },
   {
     name: "pause_watch",
-    description: "Pause or resume a watch. A pause lasts until it's resumed here or on the dashboard, whatever is saved on the trip. A trip that's booked, done or archived switches its own watches off; resuming can't switch those on.",
+    description: "Pause or resume a watch. A pause lasts until it's resumed here or on the dashboard, whatever is saved on the trip. A trip that's booked, done or archived, or whose dates have passed, switches its own watches off; resuming can't switch those on.",
     inputSchema: { type: "object", properties: { watch_id: { type: "integer" }, paused: { type: "boolean" } }, required: ["watch_id", "paused"] },
     readOnly: false,
     async run({ deps }, args) {
       const w = await setPaused(deps.db, int(args, "watch_id", 0, 1, 1e9), bool(args, "paused", true), deps.now());
-      return { id: w.id, label: w.label, active: w.active, paused: w.paused, ...(w.wanted ? {} : { note: "Off either way: its trip is booked, done or archived, or no longer has this part" }) };
+      return { id: w.id, label: w.label, active: w.active, paused: w.paused, ...(w.wanted ? {} : { note: `Off either way: ${w.off_reason ?? "its trip is booked, done or archived, or no longer has this part"}` }) };
     },
   },
   {

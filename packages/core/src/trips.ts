@@ -1,6 +1,6 @@
 import { first, InvalidInput, listWatches, NotFound, retireWatches, type SqlDriver, setWanted, upsertWatch, type Watch } from "@travel-hub/watch";
 import { type Booking, bookedParts, listBookings } from "./bookings.ts";
-import { addDays, dateRange, dayAt, daysBetween, isDate } from "./dates.ts";
+import { addDays, DATES_PASSED, dateRange, dayAt, daysBetween, isDate } from "./dates.ts";
 import { NAMESPACE } from "./deps.ts";
 import { keepPageWatches } from "./pages.ts";
 import { DEFAULT_MAX_LAYOVER_HOURS, FLIGHT_TERMS, type FlightWatchParams, type LegTimes, type MaxStops } from "./providers/flights.ts";
@@ -192,7 +192,7 @@ export function validateSpec(input: unknown): TripSpec {
     const from = (l.from ?? []).map((a) => String(a).toUpperCase());
     const to = (l.to ?? []).map((a) => String(a).toUpperCase());
     if (!from.length || !to.length || ![...from, ...to].every((a) => AIRPORT.test(a))) fail(`legs[${i}] from/to must be lists of 3-letter airport codes`);
-    if (!isDate(l.dates?.from) || !isDate(l.dates?.to) || l.dates.to < l.dates.from) fail(`legs[${i}].dates needs from and to (YYYY-MM-DD), to on or after from`);
+    if (!isDate(l.dates?.from) || !isDate(l.dates?.to) || l.dates.to < l.dates.from) fail(`legs[${i}].dates needs from and to (days that exist, YYYY-MM-DD), to on or after from`);
     if (daysBetween(l.dates.from, l.dates.to) > 13) fail(`legs[${i}].dates spans more than two weeks; use flight_dates to explore wide windows`);
     if (l.max_stops !== undefined && !STOPS.includes(l.max_stops)) fail(`legs[${i}].max_stops must be one of ${STOPS.join(", ")}`);
     if (i > 0 && l.dates.to < s.legs[i - 1]!.dates.from) fail(`legs[${i}] ends before the previous leg starts`);
@@ -360,21 +360,34 @@ export function stayPairs(spec: TripSpec, stay: StaySpec): { check_in: string; c
  * Does the trip want this stay's prices? While it's being planned; once it's booked, only while the
  * stay's booking can still be cancelled for free, so a hotel that beats it can still be switched to.
  */
-function stayWanted(trip: Trip, stayId: string, booked: Map<string, Booking>, day: string): boolean {
-  if (trip.status !== "booked") return trip.status === "planning";
-  const until = booked.get(stayId)?.refundable_until;
-  return !!until && until >= day;
+function stayWanted(trip: Trip, stay: StaySpec, booked: Map<string, Booking>, day: string): Wanted {
+  const until = booked.get(stay.id)?.refundable_until;
+  if (trip.status === "booked" ? !until || until < day : trip.status !== "planning") return { active: false, off_reason: null };
+  const pairs = stayPairs(trip.spec, stay);
+  return daysLeft(!pairs.length || pairs.some((p) => p.check_in >= day));
 }
 
-/** Switch a booked trip's stay watches on or off as its bookings and their cancellation dates say. */
-export async function settleBookedWatches(db: SqlDriver, trip: Trip, now: Date, timeZone?: string): Promise<void> {
-  if (trip.status !== "booked") return;
-  const booked = bookedParts(await listBookings(db, trip.id)).stays;
-  const prefix = `${tripOwner(trip.id)}stay:`;
-  for (const w of await listWatches(db, { namespace: NAMESPACE, ownerPrefix: prefix })) {
-    const stayId = w.owner_ref!.slice(prefix.length);
-    const wanted = trip.spec.stays.some((s) => s.id === stayId) && stayWanted(trip, stayId, booked, dayAt(now, timeZone));
-    if (w.wanted !== wanted) await setWanted(db, w.id, wanted, now);
+/** A leg's fares are wanted while the trip is being planned and there's a day left to fly. */
+const legWanted = (trip: Trip, leg: LegSpec, day: string): Wanted => (trip.status === "planning" ? daysLeft(leg.dates.to >= day) : { active: false, off_reason: null });
+
+interface Wanted {
+  active: boolean;
+  off_reason: string | null;
+}
+const daysLeft = (any: boolean): Wanted => (any ? { active: true, off_reason: null } : { active: false, off_reason: DATES_PASSED });
+
+/** Switch a trip's price watches on or off as its dates, its bookings and their cancellation dates say. */
+export async function settleWatches(db: SqlDriver, trip: Trip, now: Date, timeZone?: string): Promise<void> {
+  if (trip.status !== "booked" && trip.status !== "planning") return;
+  const booked = trip.status === "booked" ? bookedParts(await listBookings(db, trip.id)).stays : new Map<string, Booking>();
+  const day = dayAt(now, timeZone);
+  const want = new Map<string, Wanted>([
+    ...trip.spec.legs.map((l) => [`${tripOwner(trip.id)}leg:${l.id}`, legWanted(trip, l, day)] as const),
+    ...trip.spec.stays.map((s) => [`${tripOwner(trip.id)}stay:${s.id}`, stayWanted(trip, s, booked, day)] as const),
+  ]);
+  for (const w of await listWatches(db, { namespace: NAMESPACE, ownerPrefix: tripOwner(trip.id) })) {
+    const to = want.get(w.owner_ref!);
+    if (to && (w.wanted !== to.active || w.off_reason !== to.off_reason)) await setWanted(db, w.id, to.active, now, to.off_reason);
   }
 }
 
@@ -406,7 +419,7 @@ export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date, time
           owner_ref: `${tripOwner(trip.id)}leg:${leg.id}`,
           interval_minutes: spec.intervals?.flights ?? 360,
           terms: FLIGHT_TERMS,
-          active: trip.status === "planning",
+          ...legWanted(trip, leg, dayAt(now, timeZone)),
           ...drop,
         },
         now,
@@ -426,7 +439,7 @@ export async function syncTripWatches(db: SqlDriver, trip: Trip, now: Date, time
           owner_ref: `${tripOwner(trip.id)}stay:${stay.id}`,
           interval_minutes: spec.intervals?.stays ?? 720,
           terms: STAY_TERMS,
-          active: stayWanted(trip, stay.id, booked, dayAt(now, timeZone)),
+          ...stayWanted(trip, stay, booked, dayAt(now, timeZone)),
           ...drop,
         },
         now,
