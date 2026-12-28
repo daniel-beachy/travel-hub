@@ -45,6 +45,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 06:13 UTC | lock | B12
 2026-12-28 06:15 UTC | done | B12 | A new low is measured from the last one that alerted (or the baseline), so a slow slide counts once it adds up; the baseline is three prices, not three checks; a shortlisted hotel missing from the search is looked up on its own only for two adults, else it stays unpriced and the log says why. Migration watch:0009 starts existing series from their low, so nothing alerts on update. 3 of 6 new tests failed on the old code; the others are guards. Nothing changed on screen; check:demo passes. Not checked: the real lookup tool. Subagents: none
 2026-12-28 06:15 UTC | lock | B13
+2026-12-28 06:17 UTC | done | B13 | A picked hotel someone said no to is no longer priced; the tier names who said no and that the team chooses again, agency_context has turned_down_by, and agency_work asks for a full run once. Removing the no brings the pick back, and a booked hotel is untouched. All 3 tests failed on the old code. Best value card seen at 1440 px light and dark and 375 px dark. Subagents: none
+2026-12-28 06:17 UTC | lock | B14
 
 ## For the owner
 
