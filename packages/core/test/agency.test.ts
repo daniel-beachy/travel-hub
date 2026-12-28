@@ -2,7 +2,7 @@ import { checkHistory, judgeWatch, listWatches, resultDropAlerts } from "@travel
 import { describe, expect, it } from "vitest";
 import {
   agencyContext,
-  type agencyDesk,
+  agencyDesk,
   answerQuestion,
   askQuestion,
   checkAndNotify,
@@ -93,6 +93,28 @@ describe("agency records", () => {
     await answerQuestion(deps.db, q.id, { used: true }, deps.now());
     ctx = await agencyContext(deps, trip);
     expect(ctx.answers_to_use).toHaveLength(0);
+  });
+
+  it("stops asking about a trip that's over, until it's back in play", async () => {
+    const { deps } = await setup();
+    const { trip } = await saveTrip(deps.db, { name: "Test trip", spec }, deps.now());
+    await saveFinding(deps.db, { key: "k1", trip: trip.id, kind: "deal", title: "Book by Friday", action: "Book", due_on: "2029-12-07" }, deps.now());
+    await askQuestion(deps.db, { trip: trip.id, question: "Pool or beach?" }, deps.now());
+    await saveFinding(deps.db, { key: "k2", kind: "idea", title: "Renew the travel card", action: "Renew", due_on: "2029-12-09" }, deps.now());
+    await askQuestion(deps.db, { question: "Fly from the smaller airport?" }, deps.now());
+    const shown = async () => {
+      const desk = await agencyDesk(deps);
+      return [...desk.needs.map((n) => (n.type === "finding" ? n.finding.title : n.question.question)).sort(), ...desk.deadlines.map((d) => d.text)];
+    };
+    const general = ["Fly from the smaller airport?", "Renew the travel card", "Renew the travel card"];
+    const all = ["Book by Friday", "Fly from the smaller airport?", "Pool or beach?", "Renew the travel card", "Book by Friday", "Renew the travel card"];
+    expect(await shown()).toEqual(all);
+    for (const status of ["archived", "done"] as const) {
+      await saveTrip(deps.db, { id_or_slug: trip.id, status }, deps.now());
+      expect(await shown()).toEqual(general);
+    }
+    await saveTrip(deps.db, { id_or_slug: trip.id, status: "planning" }, deps.now());
+    expect(await shown()).toEqual(all);
   });
 
   it("serves the desk, notes and questions over the API", async () => {
