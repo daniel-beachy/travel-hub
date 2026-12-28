@@ -33,6 +33,8 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 05:18 UTC | done | B7 | A booked flight's lows, deals and targets stay off the phone and don't wake the team. A booked trip keeps a stay's watch on through its last day of free cancellation, following bookings as they are added, changed or cancelled. 3 tests that failed on the old code. The demo's northern trip now shows this. Subagents: none
 2026-12-28 05:18 UTC | done | B8 | Built with B7, same code: the owner's pause has its own column, and only resuming undoes it; a page watch comes back when its trip does. Watches a trip has switched off say "off" and have no Resume button. Migrations watch:0007 and travel:0006 keep existing pauses. 3 tests, two of which failed on the old code; the third is the migration's. Watch, Health and trip pages seen at 1440 px light and 1024 px dark; 375 px only by check:demo. Subagents: none
 2026-12-28 05:18 UTC | lock | B9
+2026-12-28 05:22 UTC | done | B9 | One today(deps) decides what day it is, in the computer's time zone, for deadlines, booking alerts, snoozed findings, the desk, the fit check, the guide and the dashboard; the demo is fixed to UTC so every visitor sees the same day. A test at 8 pm in New York on the last day of free cancellation failed on the old code, and another keeps the UTC shortcut from coming back. The whole test run also passes with the computer set to Los Angeles and Tokyo. No screenshots: nothing changed on screen but dates. Subagents: none
+2026-12-28 05:22 UTC | lock | B16
 
 ## For the owner
 
