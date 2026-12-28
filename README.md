@@ -48,6 +48,8 @@ npm run th -- app               # builds ~/Applications/Travel Hub.app
 ```bash
 npm run check    # lint, typecheck, tests
 npm run dev      # Vite on 5211, proxying /api to th serve on 5210
+npm run dev:demo -w @travel-hub/web   # the dashboard on made-up trips, no server
+npm run build && npm run build:demo && npm run check:demo   # press every button in the demo (needs Playwright)
 ```
 
 Tests use synthetic trips and a fake price tool; nothing calls Google. The checks, the build and `npm run serve` also work on Linux, without the Keychain, the schedule and the price tools; CI runs them on every push.

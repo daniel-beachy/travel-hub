@@ -17,7 +17,7 @@ export function DemoSetup() {
           New lows, targets and deals go to your phone through the free ntfy app. The Alerts page shows what would have been sent.
         </Row>
         <Row label="The team" ok={null}>
-          Scheduled Claude runs work each trip: they compare hotels, watch deadlines, ask questions and keep the brief. Here their words were written by hand, around the prices the hub worked out.
+          Scheduled Claude runs work each trip: they compare hotels, watch deadlines, ask questions and keep the brief. Here no agent runs: their words were written ahead of time, around the prices the hub worked out.
         </Row>
         <Row label="Early wake-ups" ok={null}>
           If you turn them on, a price that hits its target starts a run at once instead of the next morning.

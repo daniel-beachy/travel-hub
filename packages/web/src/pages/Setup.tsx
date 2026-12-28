@@ -51,7 +51,7 @@ export function Row({ label, ok, children }: { label: string; ok: boolean | null
     <div className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-3 border-t border-line-soft px-4 py-3 first:border-t-0 max-sm:grid-cols-1 max-sm:gap-1">
       <div className="flex items-center gap-2 text-[13px] font-medium">
         {ok === null ? (
-          <span className="w-2 shrink-0" aria-hidden="true" />
+          <span className="w-2 shrink-0 max-sm:hidden" aria-hidden="true" />
         ) : (
           <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-good" : "bg-alert"}`} role="img" aria-label={ok ? "Working" : "Needs attention"} />
         )}
