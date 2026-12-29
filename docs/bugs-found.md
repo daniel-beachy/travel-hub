@@ -29,3 +29,29 @@ A bare file name means `packages/core/src/<name>`; `server/`, `watch/` and `web/
 - **P9. Trips and Desk keep showing a cheapest trip that no longer exists.** The way home sells out; the ranking is empty for six days and $2,300 stays beside a fresh "checked". `tripAlerts.ts`, `updateTripBest`.
 - **P10. `changes_since` never mentions a fare that gets its first price.** Searched with no result, then $300 and the cheapest way out: `new` 0, `moves` 0. `changes.ts`.
 - **P11. Dates and airports taken off a trip are reported as gone.** `agency_work` turns full with "No longer offered"; the hotel table keeps an empty column. `changes.ts`, `work.ts`, `overview.ts`.
+
+## Bookings, readiness, packing, guide
+
+- **R1. More travelers join and the list still says all is well.** Passports answered for one traveler, then `travelers: 4`: "All 4 passports are valid", `ok`, `ready_to_book: true` on both flights. The UK's ETA stays `ok` too. `readiness.ts`, `drafts`: `basis` has no traveler count.
+- **R2. Shuttles at the home airport count as rides to and from the stay.** Booked: home to Logan before the flight out, Logan to home after the flight back. `transfer:town` is `ok`, "Rides to and from Town". `readiness.ts`, `ride()` matches the date only.
+- **R3. "Checked bags are in the price" is said of a carry-on fee.** `bag_fees` with the note "Fee is for a carry-on. Checked bags are extra" gives `ok`. `readiness.ts`, `bagsOk`.
+- **R4. The guide's call links dial wrong numbers.** `+39 06 555 01 23 (24 hours)` dials `+3906555012324`; opening hours and the next line are swallowed the same way. `guide.ts`, `withCalls`.
+- **R5. Items with the same name but different brackets vanish.** "Charger (phone)" and "Charger (laptop)": only the first is on the list, and `left_out` is empty. Gear too. `packingFiles.ts`, `itemKey`, `parsePackingList`, `parseGear`.
+- **R6. An item under two headings keeps only the first one's condition.** "Water bottle" under Hiking and under Everyday is left out: "No hiking planned". `packingFiles.ts`, `parsePackingList`.
+- **R7. A "Warm clothes" heading works backwards.** Left out at -2 °C ("It won't be warm"), packed at 29 °C. `packingFiles.ts`, `parseTags`.
+- **R8. Name rules leave out everyday things for the wrong reason.** Hair ties and zip ties ("Nothing dressy planned"), a laptop power adapter on domestic trips, snow goggles in snow ("No beach or swimming planned"), pajama shorts, a thermal mug. `packingFiles.ts`, `NAMED`.
+- **R9. Front matter becomes things to pack.** `tags:` with `- travel` under it puts "travel" on every list; in `guide.md` it shows as text. `packingFiles.ts`, `lines`; `guide.ts`, `parseGuideNotes`.
+- **R10. "No long flight" is said of 9 to 12 hour flights.** JFK to EZE or GRU, LHR to CPT: length is judged by the time difference. `packing.ts`, `far`.
+- **R11. A comma in a condition drops the rest.** "Boots (if cold, rain or snow)" is left out on a rainy trip and renamed "Boots (rain or snow)". `packingFiles.ts`, `hints`.
+- **R12. A visa answer survives new dates.** Answered for March, still `ok` when the trip moves to June or doubles in length; the plan says later dates open the item again. `readiness.ts`, `drafts`.
+- **R13. A second ticket on the same leg is ignored.** Names answered after Ana's ticket stay `ok` when Bo's is added. Split tickets: the clock item takes the first landing for the destination. `bookings.ts`, `bookedParts`; `readiness.ts`.
+- **R14. Towns whose country differs from the airport's get no weather, or another town's.** Chamonix by way of Geneva: "doesn't know a place called Chamonix. A plainer name for the stay fixes it", which it doesn't. San Juan is looked up in the US. `weather.ts`; `packing.ts`.
+- **R15. The guide on the phone stops updating during the trip.** Return watched for Apr 14, booked for Apr 24: a hotel swapped on Apr 17 never reaches the phone. `server/guideFiles.ts`, `guideTrips`.
+- **R16. The clock-change reminder closes before the clocks change.** Trip from Mar 20, change on Mar 28: the finding is `done` on Mar 21. `readiness.ts`, `gone`.
+- **R17. The insurance window ignores a booking without a price, and restarts when the first booking is replaced.** Booked without a price: "That starts with the first booking", no date. First booking of Jan 4 cancelled and replaced on Feb 10: the deadline moves from Jan 18 to Feb 24. `readiness.ts`.
+- **R18. The plan misreads nights and order around odd landings.** (a) Landing 00:40 on Apr 11 with a hotel from Apr 10: "Problem, 1 night paid but unused". (b) A night ferry saved as a transfer: "nowhere to stay booked". (c) AKL 19:30 to LAX 12:30 the same day: the landing is listed before the take-off. (d) An onward flight with only a date "leaves before" the first one lands. `bookings.ts`.
+- **R19. A packing debrief can't be corrected.** "Missed: Sweater" saved by mistake can't be changed to unused, and clearing doesn't bring it back. A missed item that later goes unused on four trips is never asked about. `packing.ts`.
+- **R20. "Leave out" on something added removes it for good.** It isn't under "left out", and undoing says "No item". `packing.ts`.
+- **R21. Battery notes are wrong for some gear.** A 288 Wh power station is "better in your carry-on"; a "power bank cable" is a spare battery; "10,000 mAh" becomes "10, 000 mAh"; prescription glasses are "Enough for 8 days". `packing.ts`, `packingFiles.ts`.
+- **R22. An emoji or a colon in a heading takes its meaning away.** "Cold weather:" packs at 29 °C; "🤔 Consider" packs its items. `packingFiles.ts`.
+- **R23. Small wording.** "Book: Inn was paid in EUR" in the guide; "we only take carry-ons" in `bag_note` read as checking a bag; a trip that ended but is still `booked` says "Don't book yet"; a same-day trip has "1 night".
