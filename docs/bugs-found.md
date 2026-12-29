@@ -55,3 +55,21 @@ A bare file name means `packages/core/src/<name>`; `server/`, `watch/` and `web/
 - **R21. Battery notes are wrong for some gear.** A 288 Wh power station is "better in your carry-on"; a "power bank cable" is a spare battery; "10,000 mAh" becomes "10, 000 mAh"; prescription glasses are "Enough for 8 days". `packing.ts`, `packingFiles.ts`.
 - **R22. An emoji or a colon in a heading takes its meaning away.** "Cold weather:" packs at 29 °C; "🤔 Consider" packs its items. `packingFiles.ts`.
 - **R23. Small wording.** "Book: Inn was paid in EUR" in the guide; "we only take carry-ons" in `bag_note` read as checking a bag; a trip that ended but is still `booked` says "Don't book yet"; a same-day trip has "1 night".
+
+## In the browser
+
+- **W1. One failed refresh in the background replaces the page and throws away what was being typed.** A note half written on the desk, the hub down for a moment, the window focused again: the page becomes "Something went wrong. Failed to fetch", with no way to retry, and when it comes back the field is empty. "Tell the team" with the hub down loses the note the same way; on Setup one failed `/status` poll wipes typed names. `web/pages/*.tsx`, `web/components/TripTabs.tsx`, `Packing.tsx`: `if (error)` comes before the data; `web/lib/hooks.ts`, `useSend`.
+- **W2. Failed saves say nothing in four places.** A finding's buttons, Dismiss on an alert, "Who's traveling" on Setup and "Tell the team": with a 500 on the save the page reads the same as before. `web/components/Team.tsx`, `AlertList.tsx`, `web/pages/Setup.tsx`.
+- **W3. The watch page shows prices that are gone as "Now", cheapest first.** Demo data, `/watches/7`, "All 80": Fourteen Steps Pension "Now $640", last listed Feb 9, last check Feb 12; the Watches page says the cheapest is $792. `api/app.ts`, `/watches/:id` skips `watchFreshness`; `web/pages/Watch.tsx`.
+- **W4. A double click on Dismiss, or on a finding's button, hits the next one too.** 11 open alerts become 9. There is no undo. `web/components/AlertList.tsx`, `Team.tsx`.
+- **W5. A page visited before opens partway down.** Desk scrolled to 551 px, click a trip opened earlier: it opens at 477 px, its title out of sight. `web/main.tsx`.
+- **W6. A flight booked without times shows "12:undefined AM – 12:undefined AM".** The same row leaves out "+1" for a booked overnight flight. `web/pages/Trip.tsx`, `RankedRow`.
+- **W7. Enter in "Target price" saves nothing, and a real save isn't confirmed.** `web/pages/Watch.tsx`.
+- **W8. A "Why?" typed without a verdict can't be saved, and nothing says so.** `web/components/Bookings.tsx`, `FeedbackRow`.
+- **W9. A trip that's over says "under way" while its status is `booked`.** Clock at Apr 20, trip Mar 7 to 15. `web/pages/Desk.tsx`; `desk.ts` sends no end date.
+- **W10. "Answered" dates are the UTC day.** 7:30 pm on Feb 12 in Los Angeles shows "Answered Feb 13". `web/components/Readiness.tsx`, `Packing.tsx`.
+- **W11. A long note is cut at 4,000 characters without a word,** and ten names on Setup become eight with "Saved." `agency.ts`, `text` and `setPeople`; `web/components/Team.tsx`, `web/pages/Setup.tsx`.
+- **W12. A long link in a note or an answer makes the page scroll sideways at 375 px.** 635 px wide with a Booking.com link. `web/components/Team.tsx`.
+- **W13. A chart whose history fails to load says "Loading…" forever.** `web/pages/Watch.tsx`.
+- **W14. "next 25 min ago".** Shown while a check is due, on the watch page and on Setup. `web/pages/Watch.tsx`, `Setup.tsx`.
+- **W15. "Check prices now" on a finished trip does nothing and doesn't say so.** `api/app.ts`, `POST /check`; `web/components/CheckNow.tsx`.
