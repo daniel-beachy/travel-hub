@@ -76,6 +76,7 @@ Newest last. One line per event: `YYYY-MM-DD HH:MM UTC | lock, done or blocked |
 2026-12-28 09:26 UTC | done | T10 | docs/drafts/discovery.md, words only, with the same parts as T9: a long list made by code, Claude's eight with reasons, then real prices; every source tried from the cloud but Google's, since cloud runs make no live searches. Open-Meteo's five-year request hit the shared daily limit and Wikipedia's page views answered 429. About two pages. Subagents: none
 2026-12-28 09:26 UTC | lock | T11
 2026-12-28 09:26 UTC | done | T11 | docs/drafts/price-tracker.md says no: free tools cover the big shops, the terms of Amazon, Walmart and one small brand checked rule out programs, and watch_page covers the rest. 16 shops' robots.txt read, terms read in full for none and searched for two. Camelcamelcamel, Amazon's terms and Best Buy didn't open from the cloud, so those lines rest on search results and say so. Every item above the extra round is done; branches wip-T7 to T11 are merged. Subagents: none
+2026-12-29 03:06 UTC | lock | Z1
 
 ## For the owner
 
